@@ -116,14 +116,24 @@ function intInRange(label: string, min: number, max: number) {
 
 const timeoutSeconds = intInRange('Die Zeitüberschreitung', 1, 60);
 
-// Control characters and line separators. Whitespace at the edges is trimmed before this looks.
-const NOT_IN_GROUP_NAME = /[\p{Cc}\p{Zl}\p{Zp}]/u;
+// Control and format characters, line separators, and whatever else draws nothing (joiners, bidi
+// overrides, fillers). Whitespace at the edges is trimmed before this looks.
+const NOT_IN_GROUP_NAME = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
+// Fine inside a name, but a name of nothing else shows up as an empty header.
+const BLANK_GROUP_NAME = /^[\p{Z}\p{M}\u2800]+$/u;
+// Emoji sequences are the one place joiners and selectors belong. A set of strings needs the v flag,
+// which a literal may only use from target ES2024 on.
+const EMOJI = new RegExp('\\p{RGI_Emoji}', 'gv');
+
+function isDrawableGroupName(value: string): boolean {
+  return !NOT_IN_GROUP_NAME.test(value.replace(EMOJI, '')) && !BLANK_GROUP_NAME.test(value);
+}
 
 const groupName = z
   .string('Bitte den Namen der Gruppe als Text angeben')
   .trim()
   .max(60, 'Höchstens 60 Zeichen')
-  .refine((value) => !NOT_IN_GROUP_NAME.test(value), 'Keine Steuerzeichen oder Zeilenumbrüche erlaubt');
+  .refine(isDrawableGroupName, 'Keine Steuerzeichen oder Zeilenumbrüche erlaubt');
 
 export const monitorInputSchema = z.object({
   name: z.string().trim().min(1, 'Bitte einen Namen angeben').max(100, 'Höchstens 100 Zeichen'),

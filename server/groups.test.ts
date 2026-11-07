@@ -121,6 +121,21 @@ describe('monitor group', () => {
       ['Home\u0000Lab', /Steuerzeichen/],
       ['Home\u007FLab', /Steuerzeichen/],
       ['Home\u0085Lab', /Steuerzeichen/],
+      // Format characters: nothing to see, or text that reads as something else.
+      ['\u200B', /Steuerzeichen/],
+      ['Home\u200BLab', /Steuerzeichen/],
+      ['\u202EetaZ', /Steuerzeichen/],
+      ['\u2066Zeta\u2069', /Steuerzeichen/],
+      ['Home\u00ADLab', /Steuerzeichen/],
+      // Joiners only count inside an emoji, and fillers draw nothing wherever they are.
+      ['\u200D', /Steuerzeichen/],
+      ['Home\u200DLab', /Steuerzeichen/],
+      ['Zeta\uFE0F', /Steuerzeichen/],
+      ['\u3164', /Steuerzeichen/],
+      // Names made of nothing visible, past what trimming removes.
+      ['\u2800', /Steuerzeichen/],
+      ['\u2800 \u2800', /Steuerzeichen/],
+      ['\u0301', /Steuerzeichen/],
       ['Home Lab', /Steuerzeichen/],
       [5, /Text/],
       [null, /Text/],
@@ -129,6 +144,12 @@ describe('monitor group', () => {
       const { status, body }: { status: number; body: { fields: Record<string, string> } } = await admin.json('POST', '/api/monitors', { ...monitorInput(TCP), group });
       assert.equal(status, 400, JSON.stringify(group));
       assert.match(body.fields.group as string, message);
+    }
+  });
+
+  test('emoji stay allowed, with the joiners and selectors they are made of', async () => {
+    for (const group of ['🏠', '🏠 HomeLab', '👩\u200D💻 Dev', '❤\uFE0F Webseiten', '1\uFE0F\u20E3 Erste', 'Müller & Söhne · 2. OG']) {
+      assert.equal((await create(admin, { group })).group, group);
     }
   });
 
@@ -286,6 +307,10 @@ describe('POST /api/monitors/groups/rename', () => {
     const long = await rename(admin, 'Da', 'x'.repeat(61));
     assert.equal(long.status, 400);
     assert.match(long.body.fields.to as string, /60/);
+    const invisible = await rename(admin, 'Da', '\u200B');
+    assert.equal(invisible.status, 400);
+    assert.match(invisible.body.fields.to as string, /Steuerzeichen/);
+    assert.equal((await rename(admin, 'Da', '\u202EetaZ')).status, 400);
     const control = await rename(admin, 'Da', 'a\nb');
     assert.equal(control.status, 400);
     assert.ok(control.body.fields.to);

@@ -3,6 +3,7 @@ import type { HistoryPoint, HistoryRange, Incident, MonitorDetail as Detail, Mon
 import { daysUntil, formatAbsolute, formatClock, formatDate, formatDuration, formatInterval, formatLatency, formatPercent, formatSpanDative } from '../lib/format.ts';
 import { ApiFailure, errorMessage } from '../lib/http.ts';
 import { useIsNarrow, useNow } from '../lib/hooks.ts';
+import { liveMonitor } from '../lib/monitorDraft.ts';
 import { RelTime } from '../ui/RelTime.tsx';
 import { StatusSymbol, statusTone } from '../ui/StatusSymbol.tsx';
 import { api } from './api.ts';
@@ -328,8 +329,7 @@ export function MonitorDetailView({ id, onEdit }: Props) {
 
   if (!detail) return <DetailSkeleton onBack={backButton} />;
 
-  // The live summary is always newer than the fetched detail.
-  const monitor: Detail = { ...detail, ...summary };
+  const monitor = liveMonitor(detail, summary);
   const isPush = monitor.type === 'push';
   const isPaused = monitor.status === 'paused';
   const certDays = monitor.certExpiresAt === null ? null : daysUntil(monitor.certExpiresAt, now);
@@ -383,7 +383,7 @@ export function MonitorDetailView({ id, onEdit }: Props) {
           {isPaused ? <IconPlay size={18} /> : <IconPause size={18} />}
           <span>{isPaused ? 'Fortsetzen' : 'Pausieren'}</span>
         </button>
-        <button type="button" className="action pressable" onClick={(event) => onEdit(detail, event.currentTarget)}>
+        <button type="button" className="action pressable" onClick={(event) => onEdit(monitor, event.currentTarget)}>
           <IconPencil size={18} />
           <span>Bearbeiten</span>
         </button>

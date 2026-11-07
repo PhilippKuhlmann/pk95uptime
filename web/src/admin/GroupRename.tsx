@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { sameGroupName } from '../lib/groups.ts';
 import { ApiFailure, errorMessage } from '../lib/http.ts';
 import { api } from './api.ts';
@@ -11,6 +11,12 @@ export type RenameTarget = { group: string; trigger: HTMLElement };
 function toastText(to: string, merged: boolean): string {
   if (to === '') return 'Gruppe aufgelöst';
   return merged ? 'Gruppen zusammengeführt' : 'Gruppe umbenannt';
+}
+
+/** The button says what will happen: only one of the three keeps the group as it is. */
+function submitLabel(name: string, mergesInto: string | undefined): string {
+  if (name === '') return 'Gruppe auflösen';
+  return mergesInto ? 'Zusammenführen' : 'Umbenennen';
 }
 
 function RenameForm({
@@ -36,6 +42,11 @@ function RenameForm({
   const mergesInto = names.find((other) => other !== group && sameGroupName(other, trimmed));
   const hint = trimmed === '' ? 'Die Monitore haben dann keine Gruppe mehr.' : mergesInto ? `Die Monitore kommen zur vorhandenen Gruppe „${mergesInto}“.` : undefined;
 
+  // After the commit, when the field is marked. Every new attempt clears the error first.
+  useEffect(() => {
+    if (fieldError) formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [fieldError]);
+
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (saving) return;
@@ -54,12 +65,8 @@ function RenameForm({
       onRenamed(group, result.group, merged || result.group === '');
     } catch (cause) {
       const message = cause instanceof ApiFailure ? cause.fields.to : undefined;
-      if (message) {
-        setFieldError(message);
-        requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
-      } else {
-        setFormError(errorMessage(cause));
-      }
+      if (message) setFieldError(message);
+      else setFormError(errorMessage(cause));
     } finally {
       setSaving(false);
     }
@@ -81,7 +88,7 @@ function RenameForm({
           Abbrechen
         </button>
         <button type="submit" className="btn btn-primary" aria-disabled={saving}>
-          {saving ? 'Sichert …' : 'Umbenennen'}
+          {saving ? 'Sichert …' : submitLabel(trimmed, mergesInto)}
         </button>
       </div>
     </form>

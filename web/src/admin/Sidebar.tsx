@@ -11,6 +11,7 @@ import {
   matchesSearch,
   navKeys,
   NO_GROUP_LABEL,
+  outlineStep,
   parseCollapsed,
   rovingStop,
   rowKey,
@@ -154,6 +155,8 @@ function MonitorSection({
   const label = group || NO_GROUP_LABEL;
   const key = headerKey(group);
   const stopHere = stop === key ? 0 : -1;
+  // The detail still shows this monitor, so the header says where it went.
+  const holdsSelection = !open && monitors.some((monitor) => monitor.id === selectedId);
   return (
     // The rows of a closing section leave the flow at once. The sections below are opaque and painted
     // later, so they slide over those rows, and on opening uncover the new ones.
@@ -162,8 +165,9 @@ function MonitorSection({
         <h2 className="section-heading">
           <button
             type="button"
-            className="section-toggle pressable"
+            className={`section-toggle pressable${holdsSelection ? ' is-selected-within' : ''}`}
             aria-expanded={open}
+            aria-current={holdsSelection ? 'true' : undefined}
             aria-controls={open ? rowsId : undefined}
             aria-disabled={searching || undefined}
             data-nav={key}
@@ -254,6 +258,7 @@ export function MonitorSidebarContent({ selectedId, revealId, onAdd }: Props) {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [renaming, setRenaming] = useState<RenameTarget | null>(null);
   const [revealed, setRevealed] = useState<string | null>(null);
+  const pendingFocus = useRef<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const narrow = useIsNarrow();
@@ -283,8 +288,10 @@ export function MonitorSidebarContent({ selectedId, revealId, onAdd }: Props) {
   // The list is one tab stop, so the keyboard reaches the detail without passing every row.
   const stop = rovingStop(keys, { focusedHeader, selectedId, selectedGroup: selected ? selected.group : null, focusedRowId: focusedId });
 
-  // A deep link can select a row far down the list. A live re-sort must not move the scroll position.
+  // A deep link can select a row far down the list, and a move to another group takes it there. A
+  // live re-sort must not move the scroll position.
   const listReady = monitors !== null;
+  const selectedGroup = selected?.group;
   useEffect(() => {
     if (!selectedId || !listReady) return;
     const row = listRef.current?.querySelector<HTMLElement>(`[data-monitor-row="${CSS.escape(selectedId)}"]`);
@@ -293,15 +300,28 @@ export function MonitorSidebarContent({ selectedId, revealId, onAdd }: Props) {
     // The search field and title stay stuck on top. Their height follows the text and the summary.
     scroller.style.scrollPaddingTop = `${scroller.querySelector<HTMLElement>('.sidebar-head')?.offsetHeight ?? 0}px`;
     row.scrollIntoView({ block: 'nearest' });
-  }, [selectedId, listReady]);
+  }, [selectedId, selectedGroup, listReady]);
 
   const noHits = Boolean(filtered && monitors && monitors.length > 0 && filtered.length === 0);
 
   const focusFirstOf = (selector: string) => listRef.current?.querySelector<HTMLElement>(selector);
 
   const onListKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
+    // These belong to the browser and the system, Alt+Left is "back".
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const active = document.activeElement as HTMLElement | null;
-    const index = keys.indexOf(active?.dataset.nav ?? active?.dataset.navOwner ?? '');
+    const current = active?.dataset.nav ?? active?.dataset.navOwner ?? '';
+    if (sections && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      const step = outlineStep(event.key, current, sections, collapsed, searching);
+      if (!step) return;
+      event.preventDefault();
+      const header = focusFirstOf(`[data-nav="${CSS.escape(step.kind === 'focus' ? step.key : headerKey(step.group))}"]`);
+      if (!(header instanceof HTMLButtonElement)) return;
+      if (step.kind === 'focus') header.focus();
+      else toggleGroup(step.group, header);
+      return;
+    }
+    const index = keys.indexOf(current);
     const targets: Record<string, number> = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: keys.length - 1 };
     const target = targets[event.key];
     const key = target === undefined ? undefined : keys[target];
@@ -338,10 +358,17 @@ export function MonitorSidebarContent({ selectedId, revealId, onAdd }: Props) {
     setCollapsed(apply(collapsed));
     storeCollapsed(apply);
     setRenaming(null);
-    // The button that opened the dialog can be gone with the old name, and the page is inert until
-    // the dialog has let go.
-    requestAnimationFrame(() => (focusFirstOf(`[data-section-toggle="${CSS.escape(to)}"]`) ?? focusFirstOf('[data-nav][tabindex="0"]'))?.focus());
+    pendingFocus.current = to;
   };
+
+  // The button that opened the dialog can be gone with the old name. By now the commit has closed
+  // the dialog, so the page is no longer inert, and the renamed section is there.
+  useEffect(() => {
+    if (renaming || pendingFocus.current === null) return;
+    const to = pendingFocus.current;
+    pendingFocus.current = null;
+    (focusFirstOf(`[data-section-toggle="${CSS.escape(to)}"]`) ?? focusFirstOf('[data-nav][tabindex="0"]'))?.focus();
+  }, [renaming]);
 
   return (
     <>

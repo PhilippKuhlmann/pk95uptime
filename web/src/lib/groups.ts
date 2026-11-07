@@ -120,6 +120,29 @@ export function rovingStop(
   return candidates.find((key) => key !== null && keys.includes(key)) ?? keys[0];
 }
 
+export type OutlineStep = { kind: 'collapse' | 'expand'; group: string } | { kind: 'focus'; key: string };
+
+/**
+ * Left and right as in a native sidebar. On a header, right opens and left closes, and left on a
+ * closed header goes to the header above. On a row, left goes to its header. While searching there
+ * are no headers to reach and nothing to close.
+ */
+export function outlineStep(direction: 'ArrowLeft' | 'ArrowRight', current: string, sections: Section[], collapsed: ReadonlySet<string>, searching: boolean): OutlineStep | null {
+  if (searching) return null;
+  const index = sections.findIndex((section) => headerKey(section.group) === current);
+  const section = sections[index];
+  if (section) {
+    const closed = collapsed.has(section.group);
+    if (direction === 'ArrowRight') return closed ? { kind: 'expand', group: section.group } : null;
+    if (!closed) return { kind: 'collapse', group: section.group };
+    const above = sections[index - 1];
+    return above ? { kind: 'focus', key: headerKey(above.group) } : null;
+  }
+  if (direction === 'ArrowRight') return null;
+  const owner = sections.find((candidate) => candidate.monitors.some((monitor) => rowKey(monitor.id) === current));
+  return owner ? { kind: 'focus', key: headerKey(owner.group) } : null;
+}
+
 // ── Remembered collapse state ─────────────────────────────────────────────
 
 /** Whatever is in storage, a broken value must not break the list. */

@@ -3,6 +3,7 @@ import type { Channel, CheckResult, DnsRecordType, MonitorConfig, MonitorDetail,
 import { formatInterval, formatLatency } from '../lib/format.ts';
 import { groupNames, groupSuggestions, sameGroupName } from '../lib/groups.ts';
 import { ApiFailure, errorMessage } from '../lib/http.ts';
+import { draftFrom, emptyDraft, type Draft } from '../lib/monitorDraft.ts';
 import { StatusSymbol, statusTone } from '../ui/StatusSymbol.tsx';
 import { api } from './api.ts';
 import { IconChevronDown, IconDns, IconGlobe, IconHeartbeat, IconLock, IconServer, IconSignal } from './icons.tsx';
@@ -22,110 +23,6 @@ const TYPES: { value: MonitorType; label: string; hint: string; icon: ReactNode 
 
 const INTERVAL_PRESETS = [20, 30, 60, 120, 300, 600, 900, 1800, 3600, 21_600, 43_200, 86_400];
 const DNS_TYPES: DnsRecordType[] = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS'];
-
-/** Every field of every type lives here, so switching type back and forth loses nothing. */
-type Draft = {
-  type: MonitorType;
-  name: string;
-  group: string;
-  intervalSeconds: number;
-  timeoutSeconds: string;
-  retries: string;
-  retryIntervalSeconds: string;
-  url: string;
-  method: 'GET' | 'HEAD';
-  acceptedStatus: string;
-  keyword: string;
-  keywordInverted: boolean;
-  followRedirects: boolean;
-  ignoreTlsErrors: boolean;
-  certWarnDays: string;
-  host: string;
-  port: string;
-  certPort: string;
-  recordType: DnsRecordType;
-  expected: string;
-  resolver: string;
-  graceSeconds: string;
-  warnDays: string;
-  channelIds: string[];
-};
-
-function emptyDraft(): Draft {
-  return {
-    type: 'http',
-    name: '',
-    group: '',
-    intervalSeconds: 60,
-    timeoutSeconds: '10',
-    retries: '1',
-    retryIntervalSeconds: '20',
-    url: '',
-    method: 'GET',
-    acceptedStatus: '200-299',
-    keyword: '',
-    keywordInverted: false,
-    followRedirects: true,
-    ignoreTlsErrors: false,
-    certWarnDays: '14',
-    host: '',
-    port: '',
-    certPort: '443',
-    recordType: 'A',
-    expected: '',
-    resolver: '',
-    graceSeconds: '60',
-    warnDays: '14',
-    channelIds: [],
-  };
-}
-
-function draftFrom(monitor: MonitorDetail): Draft {
-  const draft = emptyDraft();
-  draft.type = monitor.type;
-  draft.name = monitor.name;
-  draft.group = monitor.group;
-  draft.intervalSeconds = monitor.intervalSeconds;
-  draft.timeoutSeconds = String(monitor.timeoutSeconds);
-  draft.retries = String(monitor.retries);
-  draft.retryIntervalSeconds = String(monitor.retryIntervalSeconds);
-  draft.channelIds = monitor.channelIds;
-  const config = monitor.config;
-  switch (config.type) {
-    case 'http':
-      draft.url = config.url;
-      draft.method = config.method;
-      draft.acceptedStatus = config.acceptedStatus;
-      draft.keyword = config.keyword ?? '';
-      draft.keywordInverted = config.keywordInverted ?? false;
-      draft.followRedirects = config.followRedirects;
-      draft.ignoreTlsErrors = config.ignoreTlsErrors;
-      draft.certWarnDays = String(config.certWarnDays);
-      break;
-    case 'tcp':
-      draft.host = config.host;
-      draft.port = String(config.port);
-      break;
-    case 'ping':
-      draft.host = config.host;
-      break;
-    case 'dns':
-      draft.host = config.host;
-      draft.recordType = config.recordType;
-      draft.expected = config.expected ?? '';
-      draft.resolver = config.resolver ?? '';
-      break;
-    case 'push':
-      draft.graceSeconds = String(config.graceSeconds);
-      break;
-    case 'certificate':
-      draft.host = config.host;
-      draft.certPort = String(config.port);
-      draft.warnDays = String(config.warnDays);
-      break;
-  }
-  return draft;
-}
 
 /** An empty number field becomes NaN, which JSON turns into null and the server answers at the field. */
 const numeric = (value: string): number => (value.trim() === '' ? Number.NaN : Number(value.replace(',', '.')));
@@ -248,13 +145,15 @@ function MonitorForm({ monitor, onDone, onDirtyChange, closeRequest }: FormProps
     setTestError(null);
   };
 
+  // After the commit, when the marked field and a section it may have opened are there.
+  useEffect(() => {
+    if (Object.keys(fields).length > 0) formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [fields]);
+
   const showFieldErrors = (cause: unknown) => {
     if (cause instanceof ApiFailure && Object.keys(cause.fields).length > 0) {
       setFields(cause.fields);
       if (Object.keys(cause.fields).some((path) => ADVANCED_PATHS.has(path))) setAdvanced(true);
-      requestAnimationFrame(() => {
-        formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-      });
       return;
     }
     setFormError(errorMessage(cause));

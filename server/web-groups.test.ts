@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import type { MonitorStatus, MonitorSummary } from '../shared/api.ts';
+import type { MonitorDetail, MonitorStatus, MonitorSummary } from '../shared/api.ts';
 import {
   buildSections,
   collapsedAfterRename,
@@ -10,6 +10,7 @@ import {
   headerKey,
   matchesSearch,
   navKeys,
+  outlineStep,
   parseCollapsed,
   rovingStop,
   rowKey,
@@ -17,6 +18,7 @@ import {
   sectionAlerts,
   sortMonitors,
 } from '../web/src/lib/groups.ts';
+import { draftFrom, liveMonitor } from '../web/src/lib/monitorDraft.ts';
 
 function monitor(name: string, group = '', status: MonitorStatus = 'up'): MonitorSummary {
   return {
@@ -176,5 +178,72 @@ describe('remembered collapse state', () => {
     assert.deepEqual([...collapsedAfterRename(new Set(['Alt']), 'Alt', 'Ziel', true)], []);
     assert.deepEqual([...collapsedAfterRename(new Set(['Alt', 'Ziel']), 'Alt', 'Ziel', true)], ['Ziel']);
     assert.deepEqual([...collapsedAfterRename(new Set(['X']), 'Alt', 'Neu', false)], ['X'], 'an open group stays open');
+  });
+});
+
+describe('left and right in the outline', () => {
+  const sections = buildSections([monitor('A', 'Eins'), monitor('B', 'Zwei'), monitor('C', 'Drei')]);
+  const groups = sections.map((section) => section.group);
+  const none = new Set<string>();
+
+  test('a header opens to the right and closes to the left', () => {
+    assert.deepEqual(outlineStep('ArrowLeft', headerKey('Zwei'), sections, none, false), { kind: 'collapse', group: 'Zwei' });
+    assert.deepEqual(outlineStep('ArrowRight', headerKey('Zwei'), sections, new Set(['Zwei']), false), { kind: 'expand', group: 'Zwei' });
+    assert.equal(outlineStep('ArrowRight', headerKey('Zwei'), sections, none, false), null, 'already open');
+  });
+
+  test('left on a closed header goes to the header above, and the first has none', () => {
+    const closed = new Set(groups);
+    assert.deepEqual(groups, ['Drei', 'Eins', 'Zwei']);
+    assert.deepEqual(outlineStep('ArrowLeft', headerKey('Zwei'), sections, closed, false), { kind: 'focus', key: headerKey('Eins') });
+    assert.equal(outlineStep('ArrowLeft', headerKey('Drei'), sections, closed, false), null);
+  });
+
+  test('left on a row goes to its header, right on a row does nothing', () => {
+    assert.deepEqual(outlineStep('ArrowLeft', rowKey('B'), sections, none, false), { kind: 'focus', key: headerKey('Zwei') });
+    assert.equal(outlineStep('ArrowRight', rowKey('B'), sections, none, false), null);
+  });
+
+  test('a search has no headers to reach and leaves the collapse state alone', () => {
+    assert.equal(outlineStep('ArrowLeft', rowKey('B'), sections, none, true), null);
+    assert.equal(outlineStep('ArrowLeft', headerKey('Zwei'), sections, none, true), null);
+  });
+
+  test('anything outside the list is no step', () => {
+    assert.equal(outlineStep('ArrowLeft', '', sections, none, false), null);
+    assert.equal(outlineStep('ArrowLeft', rowKey('weg'), sections, none, false), null);
+  });
+});
+
+describe('the edit form starts from the live monitor', () => {
+  // Fetched before the rename. It stays this old until the next check, which can be a day away.
+  const stale: MonitorDetail = {
+    ...monitor('Foo', 'Zeta'),
+    intervalSeconds: 300,
+    timeoutSeconds: 10,
+    retries: 1,
+    retryIntervalSeconds: 20,
+    config: { type: 'tcp', host: 'foo.example.org', port: 22 },
+    channelIds: ['c1'],
+    pushUrl: null,
+  } as MonitorDetail;
+
+  test('a group changed since the fetch is in the draft, so saving does not bring back the old one', () => {
+    const draft = draftFrom(liveMonitor(stale, { ...monitor('Foo', 'Neu') }));
+    assert.equal(draft.group, 'Neu');
+  });
+
+  test('the name follows too, and what only the detail knows stays', () => {
+    const draft = draftFrom(liveMonitor(stale, { ...monitor('Foo neu', '') }));
+    assert.equal(draft.name, 'Foo neu');
+    assert.equal(draft.group, '');
+    assert.equal(draft.host, 'foo.example.org');
+    assert.equal(draft.port, '22');
+    assert.equal(draft.intervalSeconds, 300);
+    assert.deepEqual(draft.channelIds, ['c1']);
+  });
+
+  test('without a summary the detail stands', () => {
+    assert.equal(draftFrom(liveMonitor(stale, null)).group, 'Zeta');
   });
 });
