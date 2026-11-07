@@ -199,6 +199,12 @@ export type Channel = ChannelInput & {
   lastError: string | null;
 };
 
+/** Body of POST /api/channels/telegram/chats. A typed token wins over the stored one of the channel. */
+export type TelegramChatsInput = { botToken?: string; channelId?: string };
+
+/** A chat that recently contacted the bot. */
+export type TelegramChat = { id: string; name: string; kind: 'private' | 'group' | 'channel' };
+
 // ── Status page ──────────────────────────────────────────────────────────
 
 export type StatusPageMonitorConfig = {

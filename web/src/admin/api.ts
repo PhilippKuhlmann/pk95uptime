@@ -1,3 +1,4 @@
+import type { TelegramChat, TelegramChatsInput } from '../../../shared/api.ts';
 import type {
   AuthState,
   Channel,
@@ -53,6 +54,7 @@ export const api = {
     update: (id: string, body: ChannelInput) => request<Channel>('PUT', channelPath(id), { body }),
     remove: (id: string) => request<Ok>('DELETE', channelPath(id)),
     test: (id: string) => request<Channel>('POST', `${channelPath(id)}/test`),
+    telegramChats: (body: TelegramChatsInput) => request<TelegramChat[]>('POST', '/api/channels/telegram/chats', { body }),
   },
   statusPage: {
     get: () => request<StatusPageConfig>('GET', '/api/status-page'),

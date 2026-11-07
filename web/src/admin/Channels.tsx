@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import type { Channel, ChannelConfig, ChannelInput, ChannelType } from '../../../shared/api.ts';
+import type { Channel, ChannelConfig, ChannelInput, ChannelType, TelegramChat } from '../../../shared/api.ts';
 import { ApiFailure, errorMessage } from '../lib/http.ts';
 import { RelTime } from '../ui/RelTime.tsx';
 import { StatusSymbol } from '../ui/StatusSymbol.tsx';
 import { api } from './api.ts';
-import { IconBell, IconChat, IconChevronRight, IconHash, IconMail, IconPaperPlane, IconPlus } from './icons.tsx';
+import { IconBell, IconChat, IconCheck, IconChevronRight, IconHash, IconMail, IconPaperPlane, IconPlus } from './icons.tsx';
 import { Confirm, Sheet, SheetBody, SheetHeader } from './Sheet.tsx';
 import { ErrorState, FieldRow, Group, Page, Segmented, SkeletonLines, SwitchRow, TextRow, useToast } from './ui.tsx';
 
@@ -12,7 +12,7 @@ const TYPE_META: Record<ChannelType, { label: string; icon: ReactNode; guide: Re
   telegram: {
     label: 'Telegram',
     icon: <IconPaperPlane size={18} />,
-    guide: 'Lege bei @BotFather einen Bot an und kopiere den Token. Schreibe dem Bot einmal, dann findest du die Chat-ID über getUpdates oder @userinfobot.',
+    guide: 'Lege bei @BotFather einen Bot an und kopiere den Token. Schreibe dem Bot dann eine Nachricht oder füge ihn zu einer Gruppe hinzu.',
   },
   discord: {
     label: 'Discord',
@@ -90,6 +90,99 @@ function SecretRow({
         />
       )}
     </FieldRow>
+  );
+}
+
+const CHAT_KIND: Record<TelegramChat['kind'], string> = { private: 'Privat', group: 'Gruppe', channel: 'Kanal' };
+
+function TelegramChatFinder({ botToken, channelId, chatId, onPick }: {
+  botToken: string;
+  channelId?: string;
+  chatId: string;
+  onPick: (id: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [chats, setChats] = useState<TelegramChat[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const latest = useRef(0);
+
+  // An answer belongs to the token it was asked with.
+  useEffect(() => {
+    latest.current++;
+    setBusy(false);
+    setChats(null);
+    setError(null);
+  }, [botToken]);
+
+  const find = async () => {
+    if (busy) return;
+    const request = ++latest.current;
+    setBusy(true);
+    setChats(null);
+    setError(null);
+    try {
+      const found = await api.channels.telegramChats({ botToken: botToken.trim() || undefined, channelId });
+      if (request !== latest.current) return;
+      setChats(found);
+      const only = found.length === 1 ? found[0] : undefined;
+      if (only) onPick(only.id);
+    } catch (cause) {
+      if (request !== latest.current) return;
+      setError((cause instanceof ApiFailure ? cause.fields['config.botToken'] : undefined) ?? errorMessage(cause));
+    } finally {
+      if (request === latest.current) setBusy(false);
+    }
+  };
+
+  const only = chats?.length === 1 ? chats[0] : undefined;
+  return (
+    <div className="row telegram-finder">
+      <button type="button" className="btn btn-tinted btn-compact" aria-disabled={busy} onClick={() => void find()}>
+        {busy ? 'Sucht …' : 'Chat-ID ermitteln'}
+      </button>
+      <div role="status" className="telegram-finder-result">
+        {error && (
+          <div className="test-result is-down">
+            <StatusSymbol status="down" size={18} />
+            <p>{error}</p>
+          </div>
+        )}
+        {chats?.length === 0 && (
+          <div className="test-result is-warn">
+            <StatusSymbol status="warn" size={18} />
+            <p>Noch kein Chat gefunden. Schreibe dem Bot eine Nachricht oder füge ihn zur Gruppe hinzu und versuche es dann noch einmal.</p>
+          </div>
+        )}
+        {only && (
+          <div className="test-result is-up">
+            <StatusSymbol status="up" size={18} />
+            <p>
+              Chat-ID von „{only.name}“ eingetragen ({CHAT_KIND[only.kind]}).
+            </p>
+          </div>
+        )}
+        {chats && chats.length > 1 && (
+          <>
+            <p className="telegram-chats-title">Welcher Chat soll die Alarme bekommen?</p>
+            <ul className="telegram-chats">
+              {chats.map((chat) => (
+                <li key={chat.id}>
+                  <button type="button" className="telegram-chat" aria-pressed={chat.id === chatId} onClick={() => onPick(chat.id)}>
+                    <span className="telegram-chat-text">
+                      <span className="telegram-chat-name">{chat.name}</span>
+                      <span className="telegram-chat-meta tabular">
+                        {CHAT_KIND[chat.kind]} · {chat.id}
+                      </span>
+                    </span>
+                    {chat.id === chatId && <IconCheck size={18} className="telegram-chat-check" />}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -253,6 +346,7 @@ function ChannelForm({ channel, onSaved, onDeleted, onCancel, setDirty }: {
             <>
               <SecretRow label="Bot-Token" saved={secrets.includes('botToken')} value={draft.botToken} onValue={(value) => update('botToken', value)} error={fields['config.botToken']} placeholder="123456:ABC…" />
               <TextRow label="Chat-ID" value={draft.chatId} onValue={(value) => update('chatId', value)} error={fields['config.chatId']} placeholder="-1001234567890" autoComplete="off" />
+              <TelegramChatFinder botToken={draft.botToken} channelId={channel?.id} chatId={draft.chatId.trim()} onPick={(id) => update('chatId', id)} />
             </>
           )}
           {(draft.type === 'discord' || draft.type === 'slack') && (

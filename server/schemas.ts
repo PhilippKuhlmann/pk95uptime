@@ -160,6 +160,11 @@ const telegramConfig = z.object({
   botToken: secret(200),
   chatId: z.string().trim().min(1, 'Bitte die Chat-ID angeben').max(100, 'Höchstens 100 Zeichen'),
 });
+export const telegramChatsSchema = z.object({
+  botToken: secret(200),
+  channelId: z.string().max(64).optional(),
+});
+
 const discordConfig = z.object({
   type: z.literal('discord'),
   webhookUrl: secret(500).refine(

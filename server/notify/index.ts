@@ -1,8 +1,10 @@
+import type { TelegramChat } from '../../shared/api.ts';
 import type { ChannelStore, StoredChannel } from '../channels.ts';
 import { log } from '../log.ts';
 import type { OutgoingMessage } from './messages.ts';
 import { scrubError, secretsOf } from './scrub.ts';
 import { defaultSenderDeps, DeliveryError, send, type SenderDeps } from './senders.ts';
+import { findTelegramChats } from './telegram-chats.ts';
 
 const MAX_QUEUED_PER_CHANNEL = 200;
 const DEFAULT_BACKOFF_MS = [2_000, 8_000];
@@ -90,6 +92,11 @@ export class Notifier {
     } catch (err) {
       return this.recordError(channel, this.failureText(channel, err));
     }
+  }
+
+  /** For the "Chat-ID ermitteln" button. Throws DeliveryError with a text for the user. */
+  telegramChats(botToken: string): Promise<TelegramChat[]> {
+    return findTelegramChats(botToken, this.deps);
   }
 
   /** The text for lastError. An unexpected error is for the log; the UI gets a plain sentence. */

@@ -90,7 +90,7 @@ function codeSuffix(code: unknown): string {
  * Why a request never got an answer, as short German text. The raw message stays out: it
  * reads "connect ECONNREFUSED 1.2.3.4:443" at best and can quote the URL at worst.
  */
-function fetchFailureReason(err: unknown): string {
+export function fetchFailureReason(err: unknown): string {
   if ((err as Error | null)?.name === 'TimeoutError') return 'Zeitüberschreitung';
   const cause = (err as { cause?: { code?: unknown; message?: unknown; errors?: { code?: unknown }[] } } | null)?.cause;
   const code = cause?.code ?? cause?.errors?.[0]?.code ?? (err as { code?: unknown } | null)?.code;

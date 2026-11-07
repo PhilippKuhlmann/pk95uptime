@@ -2172,6 +2172,87 @@ body {
   flex-direction: column;
 }
 
+.telegram-finder {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+
+.telegram-finder > .btn {
+  align-self: flex-start;
+}
+
+.telegram-finder-result:empty {
+  display: none;
+}
+
+.telegram-chats-title {
+  margin-bottom: var(--space-1);
+  font-size: var(--text-footnote);
+  color: var(--label-2);
+}
+
+.telegram-chats {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.telegram-chat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-s);
+  background: var(--fill-hover);
+  color: var(--label);
+  text-align: left;
+}
+
+.telegram-chat:active {
+  transform: scale(0.98);
+}
+
+.telegram-chat[aria-pressed='true'] {
+  background: var(--fill-selected);
+}
+
+.telegram-chat-text {
+  display: grid;
+  min-width: 0;
+}
+
+.telegram-chat-name {
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+
+.telegram-chat-meta {
+  font-size: var(--text-footnote);
+  color: var(--label-2);
+}
+
+.telegram-chat-check {
+  flex: none;
+  color: var(--accent-text);
+}
+
+@media (forced-colors: active) {
+  .telegram-chat {
+    border-color: CanvasText;
+  }
+  .telegram-chat[aria-pressed='true'] {
+    border-color: Highlight;
+    border-width: 2px;
+  }
+}
+
 .secret-row {
   padding-block: 0.25rem;
 }

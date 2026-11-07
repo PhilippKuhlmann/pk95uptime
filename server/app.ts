@@ -12,13 +12,15 @@ import { ChannelValidationError, type ChannelStore } from './channels.ts';
 import { runChecker } from './checks/index.ts';
 import type { Checker } from './checks/common.ts';
 import type { Config } from './config.ts';
-import type { MonitorConfig } from '../shared/api.ts';
+import type { MonitorConfig, TelegramChat } from '../shared/api.ts';
 import type { BusEvent, EventBus } from './events.ts';
 import { clean } from './format.ts';
 import { log } from './log.ts';
 import type { MonitorRow, MonitorStore } from './monitors.ts';
 import { testMessage } from './notify/messages.ts';
 import type { Notifier } from './notify/index.ts';
+import { DeliveryError } from './notify/senders.ts';
+import { InvalidTelegramToken } from './notify/telegram-chats.ts';
 import { AttemptGuard, BusyError, RateLimiter, type LimitDecision } from './ratelimit.ts';
 import type { Scheduler } from './scheduler.ts';
 import {
@@ -32,6 +34,7 @@ import {
   passwordChangeSchema,
   setupSchema,
   statusPageSchema,
+  telegramChatsSchema,
 } from './schemas.ts';
 import type { StatusPageService } from './statuspage.ts';
 
@@ -536,6 +539,24 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.delete('/api/channels/:id', (c) => {
     if (!channels.delete(c.req.param('id'))) throw notFound('Der Kanal');
     return c.json({ ok: true });
+  });
+
+  app.post('/api/channels/telegram/chats', async (c) => {
+    const input = await readBody(c, telegramChatsSchema);
+    let token = input.botToken;
+    if (!token && input.channelId) {
+      const stored = channels.getStored(input.channelId);
+      if (!stored) throw notFound('Der Kanal');
+      if (stored.config.type === 'telegram') token = stored.config.botToken;
+    }
+    if (!token) throw fieldError({ 'config.botToken': 'Bitte zuerst den Bot-Token eintragen' });
+    try {
+      return c.json<TelegramChat[]>(await notifier.telegramChats(token));
+    } catch (err) {
+      if (err instanceof InvalidTelegramToken) throw fieldError({ 'config.botToken': err.message });
+      if (err instanceof DeliveryError) throw new HttpError(502, err.message);
+      throw err;
+    }
   });
 
   app.post('/api/channels/:id/test', async (c) => {

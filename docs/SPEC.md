@@ -90,6 +90,7 @@ Mit Sitzung:
 - `GET /api/monitors/:id/history?range=1h|24h|7d|30d`: `HistoryPoint[]`
 - `GET /api/monitors/:id/incidents?limit=50`: `Incident[]`
 - `GET|POST /api/channels`, `PUT|DELETE /api/channels/:id`, `POST /api/channels/:id/test`
+- `POST /api/channels/telegram/chats`: `TelegramChat[]`. Fragt `getUpdates` ohne `offset` und ohne `allowed_updates` ab, bestätigt also keine Updates und ändert nichts am Bot. Nimmt den eingegebenen Token oder den gespeicherten des Kanals.
 - `GET|PUT /api/status-page`
 - `GET /api/events`: SSE
 
