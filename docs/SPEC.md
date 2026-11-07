@@ -20,7 +20,8 @@ Der Vertrag zwischen Server und Oberfläche steht in `shared/api.ts`. Bei einem 
 
 SQLite im WAL-Modus unter `DATA_DIR`, Datei mit Rechten 600. Migrationen über `PRAGMA user_version`. Zeiten sind Epoch-Millisekunden.
 
-- `monitors`: Einstellungen, Konfiguration als JSON, Laufzeitstatus (`status`, `status_since`, `consecutive_failures`, `last_*`, `cert_expires_at`, `last_cert_alert_days`), `push_token`.
+- `monitors`: Einstellungen, Konfiguration als JSON, Laufzeitstatus (`status`, `status_since`, `consecutive_failures`, `last_*`, `cert_expires_at`, `last_cert_alert_days`), `push_token`, `group_name`.
+- Gruppen: `monitors.group_name`, leer heißt ohne Gruppe, kommt mit Migration 2, vorhandene Monitore sind danach ohne Gruppe. Eine eigene Tabelle gibt es nicht: Eine Gruppe besteht, solange ein Monitor sie nutzt. Höchstens 60 Zeichen, gekürzt um Leerraum am Rand, keine Steuerzeichen. Ein neuer Name, der sich nur in der Schreibweise von einer vorhandenen Gruppe unterscheidet, übernimmt deren Schreibweise. Die Gruppe ist reine Verwaltung und erscheint nicht in `PublicStatusResponse`; die Statusseite führt je Eintrag ihre eigene öffentliche Gruppe.
 - `heartbeats` (Index `monitor_id, at`): Rohdaten, älter als `RETENTION_DAYS` wird stündlich gelöscht.
 - `daily_stats` (PK `monitor_id, day`): `up_checks`, `down_checks`, `latency_sum`, `latency_count`. Wird bei jedem Check per Upsert fortgeschrieben, bleibt 400 Tage und speist Uptime über 30 und 90 Tage sowie die Statusseite.
 - `incidents`: Abgeschlossene Vorfälle bleiben 400 Tage ab ihrem Ende und werden dann stündlich gelöscht. Ein offener Vorfall bleibt immer.
@@ -84,6 +85,7 @@ Mit Sitzung:
 - `POST /api/auth/logout`, `POST /api/auth/password`
 - `GET|POST /api/monitors`, `GET|PUT|DELETE /api/monitors/:id`
 - `POST /api/monitors/test` (Route vor `:id` registrieren)
+- `POST /api/monitors/groups/rename` mit `{ from, to }` (Route vor `:id` registrieren): benennt um, ein vorhandener Name führt die Gruppen zusammen, `to: ""` nimmt den Monitoren die Gruppe. `from: ""` wird abgelehnt, eine unbekannte Gruppe ergibt 404. Ändert nur die Gruppe, nicht den Laufzeitstatus. Je geändertem Monitor ein SSE-Ereignis `monitor`.
 - `POST /api/monitors/:id/pause`, `/resume`, `/check-now`
 - `GET /api/monitors/:id/history?range=1h|24h|7d|30d`: `HistoryPoint[]`
 - `GET /api/monitors/:id/incidents?limit=50`: `Incident[]`
@@ -127,16 +129,21 @@ Routen (History API): `/` Monitore, `/monitors/:id`, `/channels` („Mitteilunge
 **Monitore**
 
 - Desktop: Split View. Sidebar mit Gesamtzustand („Alles in Betrieb“ / „2 Ausfälle“), Suche, Liste mit Statussymbol, Name, Sparkline. Ausfälle stehen oben. Rechts die Details.
+- Gruppen: Hat kein Monitor eine Gruppe, bleibt die Liste flach und ohne Überschriften. Sonst ein Abschnitt je Gruppe, alphabetisch nach deutscher Sortierung, „Ohne Gruppe“ zuletzt. Die Reihenfolge der Abschnitte hängt nie vom Status ab, innerhalb eines Abschnitts stehen Ausfälle oben. Die Kopfzeile ist ein Knopf mit `aria-expanded`, Chevron, Name und Anzahl. Ausfälle und Warnungen stehen dort mit Symbol und Zahl („1 Ausfall“), auch eingeklappt: Eine eingeklappte Gruppe verbirgt nie einen Ausfall.
+- Einklappen merkt sich der Browser je Gruppe in `localStorage` und funktioniert auch ohne Speicher. Die Gruppe des ausgewählten Monitors öffnet sich von selbst, ohne dass das die gemerkte Wahl ändert. Die Suche findet auch den Gruppennamen; solange sie läuft, sind alle Abschnitte offen und die gemerkte Wahl bleibt unberührt.
+- Bewegung der Abschnitte: Die folgenden Abschnitte gleiten per Layout-Feder (nur `transform`), die Zeilen des Abschnitts blenden über `opacity`. Unterbrechbar, ohne Eingabesperre. Bei `prefers-reduced-motion` keine Bewegung, nur Überblenden beim Öffnen.
+- Tastatur: Die Liste ist ein Tab-Stopp, die Pfeiltasten laufen über Kopfzeilen und sichtbare Zeilen, Eingabe oder Leertaste schalten eine Kopfzeile um. Wird der Abschnitt der fokussierten Zeile eingeklappt, geht der Fokus auf die Kopfzeile. Tab führt von einer fokussierten Kopfzeile zu ihrem Umbenennen-Knopf.
+- Umbenennen über einen kleinen Knopf in der Kopfzeile, sichtbar bei Hover und Tastaturfokus, auf Touch immer. Kleiner Dialog mit Fehler am Feld und Hinweis, wenn der Name eine vorhandene Gruppe trifft. Für „Ohne Gruppe“ gibt es ihn nicht.
 - Mobil: Navigationsstapel, untere Tab-Leiste in Glas. Detail schiebt von rechts rein, geht auf demselben Weg zurück.
-- Details: großer Titel, Statuskapsel mit Dauer („Seit 3 Tagen in Betrieb“), Kennzahlen (Antwortzeit, Uptime 24 h / 7 T / 30 T / 90 T, bei Bedarf Zertifikat), Antwortzeit-Diagramm mit Segmented Control, dessen Pille per Feder gleitet, Vorfallliste. Aktionen: Bearbeiten, Pausieren, Jetzt prüfen, Löschen.
+- Details: großer Titel, darunter Gruppe und Ziel („HomeLab · 192.168.1.1“), Statuskapsel mit Dauer („Seit 3 Tagen in Betrieb“), Kennzahlen (Antwortzeit, Uptime 24 h / 7 T / 30 T / 90 T, bei Bedarf Zertifikat), Antwortzeit-Diagramm mit Segmented Control, dessen Pille per Feder gleitet, Vorfallliste. Aktionen: Bearbeiten, Pausieren, Jetzt prüfen, Löschen.
 - Bei Push: Heartbeat-URL mit Kopieren und `curl`-Beispiel.
 - Neuer Monitor und Bearbeiten als Sheet: mobil von unten mit Griff, 1:1-Ziehen, Rubberband, Geschwindigkeitsübergabe, Momentum-Projektion beim Schließen (Formeln im Skill). Desktop als Dialog, vom auslösenden Knopf ausgehend, mit Scrim.
-- Formular: Typ wählen, nur die relevanten Felder zeigen, gängige Werte vorbelegen, Erweitertes eingeklappt. Fehler direkt am Feld. „Testen“ zeigt das Ergebnis inline.
+- Formular: Typ wählen, nur die relevanten Felder zeigen, gängige Werte vorbelegen, Erweitertes eingeklappt. Feld „Gruppe“ im Hauptteil: freier Text, vorhandene Gruppen als antippbare Vorschläge darunter, bei einem neuen Monitor immer leer. Fehler direkt am Feld. „Testen“ zeigt das Ergebnis inline.
 - Löschen fragt nach, weil der Verlauf verloren geht. Pausieren nicht.
 
 **Mitteilungen**: Kanäle als gruppierte Liste, mit Zustand („Zuletzt zugestellt vor 2 Std.“ oder sichtbarer Fehlertext), Testknopf, Formular je Typ mit kurzer Anleitung. Gesetzte Geheimnisse als „Gespeichert“ mit Ersetzen.
 
-**Statusseite (Verwaltung)**: Ein/Aus, Titel, Beschreibung, Monitore auswählen, mit öffentlichem Namen und Gruppe, sortieren. Hinweis, dass der öffentliche Name das Ziel nicht verraten sollte. Link zur Seite.
+**Statusseite (Verwaltung)**: Ein/Aus, Titel, Beschreibung, Monitore auswählen, mit öffentlichem Namen und Gruppe, sortieren. Beim Hinzufügen ist die öffentliche Gruppe mit der des Monitors vorbelegt und bleibt änderbar; öffentlich wird sie erst mit dem Sichern. Hinweis, dass der öffentliche Name das Ziel nicht verraten sollte. Link zur Seite.
 
 **Öffentliche Statusseite** (`/status`): zentriert, ruhig. Großer Gesamtzustand, Gruppen, je Dienst 90 Tagesbalken mit Tooltip (auch per Tastatur und Tippen), Uptime-Prozent, darunter jüngste Vorfälle. Lädt alle 60 s neu. Bei `enabled: false` freundlicher Hinweis. Eigener kleiner Code-Pfad (`React.lazy`), lädt nicht den Admin-Code.
 

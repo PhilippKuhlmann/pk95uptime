@@ -2,6 +2,7 @@ import { isIP } from 'node:net';
 import { z } from 'zod';
 import type {
   ChannelInput,
+  GroupRenameInput,
   HistoryRange,
   LoginInput,
   MonitorInput,
@@ -115,6 +116,15 @@ function intInRange(label: string, min: number, max: number) {
 
 const timeoutSeconds = intInRange('Die Zeitüberschreitung', 1, 60);
 
+// Control characters and line separators. Whitespace at the edges is trimmed before this looks.
+const NOT_IN_GROUP_NAME = /[\p{Cc}\p{Zl}\p{Zp}]/u;
+
+const groupName = z
+  .string('Bitte den Namen der Gruppe als Text angeben')
+  .trim()
+  .max(60, 'Höchstens 60 Zeichen')
+  .refine((value) => !NOT_IN_GROUP_NAME.test(value), 'Keine Steuerzeichen oder Zeilenumbrüche erlaubt');
+
 export const monitorInputSchema = z.object({
   name: z.string().trim().min(1, 'Bitte einen Namen angeben').max(100, 'Höchstens 100 Zeichen'),
   intervalSeconds: intInRange('Das Intervall', 20, 86400),
@@ -123,6 +133,12 @@ export const monitorInputSchema = z.object({
   retryIntervalSeconds: intInRange('Das Wiederholungsintervall', 5, 3600),
   config: monitorConfig,
   channelIds: z.array(z.string().max(64)).max(100),
+  group: groupName.optional(),
+});
+
+export const groupRenameSchema = z.object({
+  from: z.string('Bitte die Gruppe angeben').trim().min(1, 'Monitore ohne Gruppe lassen sich nicht umbenennen'),
+  to: groupName,
 });
 
 export const monitorTestSchema = z.object({ timeoutSeconds, config: monitorConfig });
@@ -229,6 +245,7 @@ type Assert<T extends true> = T;
 type Assignable<A, B> = [A] extends [B] ? true : false;
 export type SchemaContract = [
   Assert<Assignable<z.output<typeof monitorInputSchema>, MonitorInput>>,
+  Assert<Assignable<z.output<typeof groupRenameSchema>, GroupRenameInput>>,
   Assert<Assignable<z.output<typeof monitorTestSchema>, MonitorTestInput>>,
   Assert<Assignable<z.output<typeof channelInputSchema>, ChannelInput>>,
   Assert<Assignable<z.output<typeof statusPageSchema>, StatusPageConfig>>,

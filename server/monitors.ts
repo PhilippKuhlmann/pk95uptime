@@ -36,6 +36,7 @@ export type MonitorRow = {
   cert_expires_at: number | null;
   last_cert_alert_days: number | null;
   created_at: number;
+  group_name: string;
 };
 
 export type AppliedResult = {
@@ -126,6 +127,11 @@ export function certHost(config: MonitorConfig, fallback: string): string {
   return fallback;
 }
 
+/** NFC as well, so the same umlaut typed on another system counts as the same name. */
+function groupKey(name: string): string {
+  return name.normalize('NFC').toLocaleLowerCase('de');
+}
+
 export class MonitorStore {
   private readonly db: DatabaseSync;
 
@@ -151,8 +157,8 @@ export class MonitorStore {
       this.db
         .prepare(
           `INSERT INTO monitors (id, name, type, config, interval_seconds, timeout_seconds, retries,
-             retry_interval_seconds, push_token, status, status_since, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+             retry_interval_seconds, push_token, status, status_since, created_at, group_name)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
         )
         .run(
           id,
@@ -166,6 +172,7 @@ export class MonitorStore {
           input.config.type === 'push' ? randomBytes(32).toString('base64url') : null,
           now,
           now,
+          this.spelling(input.group ?? '', this.otherGroups('id', id)),
         );
       this.setChannels(id, input.channelIds);
     });
@@ -189,7 +196,7 @@ export class MonitorStore {
         .prepare(
           `UPDATE monitors SET name = ?, type = ?, config = ?, interval_seconds = ?, timeout_seconds = ?,
              retries = ?, retry_interval_seconds = ?, push_token = ?, consecutive_failures = 0,
-             cert_expires_at = ?, last_cert_alert_days = ?
+             cert_expires_at = ?, last_cert_alert_days = ?, group_name = ?
            WHERE id = ?`,
         )
         .run(
@@ -203,6 +210,7 @@ export class MonitorStore {
           token,
           certChanged ? null : existing.cert_expires_at,
           certChanged ? null : existing.last_cert_alert_days,
+          input.group === undefined ? existing.group_name : this.spelling(input.group, this.otherGroups('id', id)),
           id,
         );
       this.setChannels(id, input.channelIds);
@@ -229,6 +237,38 @@ export class MonitorStore {
 
   delete(id: string): boolean {
     return this.db.prepare('DELETE FROM monitors WHERE id = ?').run(id).changes > 0;
+  }
+
+  // ── Groups ─────────────────────────────────────────────────────────────
+
+  /** Groups used by any monitor but the one given: its own old name must not bind a case fix. */
+  private otherGroups(column: 'id' | 'group_name', except: string): string[] {
+    const rows = this.db
+      .prepare(`SELECT DISTINCT group_name FROM monitors WHERE group_name != '' AND ${column} != ? ORDER BY group_name`)
+      .all(except) as { group_name: string }[];
+    return rows.map((row) => row.group_name);
+  }
+
+  /** "homelab" joins an existing "HomeLab". An exact match always wins. */
+  private spelling(name: string, existing: string[]): string {
+    if (name === '' || existing.includes(name)) return name;
+    const key = groupKey(name);
+    return existing.find((group) => groupKey(group) === key) ?? name;
+  }
+
+  /**
+   * Renames a group, merging it into an existing one of that name. Returns null when no monitor
+   * uses `from`. Only the group changes: a running retry or an open incident is not affected.
+   */
+  renameGroup(from: string, to: string): { group: string; rows: MonitorRow[] } | null {
+    return transaction(this.db, () => {
+      const members = this.db.prepare('SELECT id FROM monitors WHERE group_name = ?').all(from) as { id: string }[];
+      if (members.length === 0) return null;
+      const group = this.spelling(to, this.otherGroups('group_name', from));
+      if (group === from) return { group, rows: [] };
+      this.db.prepare('UPDATE monitors SET group_name = ? WHERE group_name = ?').run(group, from);
+      return { group, rows: members.map((member) => this.get(member.id) as MonitorRow) };
+    });
   }
 
   channelIds(id: string): string[] {
@@ -389,6 +429,7 @@ export class MonitorStore {
       name: row.name,
       type: row.type,
       target: monitorTarget(parseConfig(row)),
+      group: row.group_name,
       status: row.status,
       statusSince: row.status_since,
       retrying: row.status === 'down' ? 0 : row.consecutive_failures,

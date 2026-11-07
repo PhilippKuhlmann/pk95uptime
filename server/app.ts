@@ -6,7 +6,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
-import type { ApiError, AuthState, Channel, MonitorDetail, MonitorInput, MonitorSummary, MonitorTestInput, StatusPageConfig } from '../shared/api.ts';
+import type { ApiError, AuthState, Channel, GroupRenameResult, MonitorDetail, MonitorInput, MonitorSummary, MonitorTestInput, StatusPageConfig } from '../shared/api.ts';
 import { SESSION_COOKIE, SESSION_TTL_MS, type AuthService, type Session } from './auth.ts';
 import { ChannelValidationError, type ChannelStore } from './channels.ts';
 import { runChecker } from './checks/index.ts';
@@ -23,6 +23,7 @@ import { AttemptGuard, BusyError, RateLimiter, type LimitDecision } from './rate
 import type { Scheduler } from './scheduler.ts';
 import {
   channelInputSchema,
+  groupRenameSchema,
   historyRangeSchema,
   issuesToFields,
   loginSchema,
@@ -433,6 +434,17 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
       throw new HttpError(400, 'Push-Monitore lassen sich nicht aktiv testen: Sie warten auf ein Signal von außen');
     }
     return c.json(await check(input.config, input.timeoutSeconds * 1000));
+  });
+
+  // Also before the ":id" routes.
+  app.post('/api/monitors/groups/rename', async (c) => {
+    const { from, to } = await readBody(c, groupRenameSchema);
+    const renamed = monitors.renameGroup(from, to);
+    if (!renamed) throw notFound('Die Gruppe');
+    const at = now();
+    const summaries = renamed.rows.map((row) => monitors.summary(row, at));
+    for (const summary of summaries) bus.publish({ event: 'monitor', data: summary });
+    return c.json<GroupRenameResult>({ group: renamed.group, monitors: summaries });
   });
 
   app.get('/api/monitors/:id', (c) => c.json(detail(c, requireMonitor(c))));

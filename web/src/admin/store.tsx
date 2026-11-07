@@ -9,8 +9,11 @@ import {
   type ReactNode,
 } from 'react';
 import type { DeletedEvent, MonitorStatus, MonitorSummary } from '../../../shared/api.ts';
+import { outageCountText, sortMonitors, warnCountText } from '../lib/groups.ts';
 import { ApiFailure, errorMessage } from '../lib/http.ts';
 import { api } from './api.ts';
+
+export { outageCountText };
 
 export const STATUS_LABEL: Record<MonitorStatus, string> = {
   up: 'In Betrieb',
@@ -20,22 +23,9 @@ export const STATUS_LABEL: Record<MonitorStatus, string> = {
   paused: 'Pausiert',
 };
 
-const STATUS_ORDER: Record<MonitorStatus, number> = { down: 0, warn: 1, pending: 2, up: 3, paused: 4 };
-
-/** Outages first, then warnings; alphabetical inside each group, so rows do not shuffle. */
-export function sortMonitors(list: MonitorSummary[]): MonitorSummary[] {
-  return [...list].sort(
-    (a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.name.localeCompare(b.name, 'de'),
-  );
-}
-
 /** The status code is routine on a warning; what matters is what the message says after it. */
 export function warnText(message: string): string {
   return message.replace(/^Statuscode \d+, /, '');
-}
-
-export function outageCountText(down: number): string {
-  return down === 1 ? '1 Ausfall' : `${down} Ausfälle`;
 }
 
 /** tone is null when there is nothing to report on. parts must not break inside a part. */
@@ -54,7 +44,7 @@ export function overallState(list: MonitorSummary[]): Overall {
   if (pending > 0) parts.push(`${pending} ausstehend`);
 
   if (down > 0) return { title: outageCountText(down), tone: 'down', parts };
-  if (warn > 0) return { title: warn === 1 ? '1 Warnung' : `${warn} Warnungen`, tone: 'warn', parts };
+  if (warn > 0) return { title: warnCountText(warn), tone: 'warn', parts };
   if (total === 0) return { title: 'Keine Monitore', tone: null, parts: [] };
   if (paused === total) return { title: 'Alles pausiert', tone: 'paused', parts };
   if (pending > 0 && count('up') === 0) return { title: 'Wird geprüft', tone: 'pending', parts };

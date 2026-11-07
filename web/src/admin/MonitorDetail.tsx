@@ -340,7 +340,7 @@ export function MonitorDetailView({ id, onEdit }: Props) {
     <Page
       title={monitor.name}
       leading={backButton}
-      subtitle={<span className="detail-target">{monitor.target}</span>}
+      subtitle={<span className="detail-target">{monitor.group ? `${monitor.group} · ${monitor.target}` : monitor.target}</span>}
     >
       <div className="detail-status">
         <StatusCapsule monitor={monitor} now={now} stale={connectionLost} />

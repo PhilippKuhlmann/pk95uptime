@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { Channel, CheckResult, DnsRecordType, MonitorConfig, MonitorDetail, MonitorInput, MonitorType } from '../../../shared/api.ts';
 import { formatInterval, formatLatency } from '../lib/format.ts';
+import { groupNames, groupSuggestions, sameGroupName } from '../lib/groups.ts';
 import { ApiFailure, errorMessage } from '../lib/http.ts';
 import { StatusSymbol, statusTone } from '../ui/StatusSymbol.tsx';
 import { api } from './api.ts';
@@ -26,6 +27,7 @@ const DNS_TYPES: DnsRecordType[] = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS'];
 type Draft = {
   type: MonitorType;
   name: string;
+  group: string;
   intervalSeconds: number;
   timeoutSeconds: string;
   retries: string;
@@ -53,6 +55,7 @@ function emptyDraft(): Draft {
   return {
     type: 'http',
     name: '',
+    group: '',
     intervalSeconds: 60,
     timeoutSeconds: '10',
     retries: '1',
@@ -81,6 +84,7 @@ function draftFrom(monitor: MonitorDetail): Draft {
   const draft = emptyDraft();
   draft.type = monitor.type;
   draft.name = monitor.name;
+  draft.group = monitor.group;
   draft.intervalSeconds = monitor.intervalSeconds;
   draft.timeoutSeconds = String(monitor.timeoutSeconds);
   draft.retries = String(monitor.retries);
@@ -162,6 +166,7 @@ function configFrom(draft: Draft): MonitorConfig {
 function inputFrom(draft: Draft): MonitorInput {
   return {
     name: draft.name.trim(),
+    group: draft.group,
     intervalSeconds: draft.intervalSeconds,
     timeoutSeconds: numeric(draft.timeoutSeconds),
     retries: numeric(draft.retries),
@@ -192,7 +197,7 @@ type FormProps = {
 };
 
 function MonitorForm({ monitor, onDone, onDirtyChange, closeRequest }: FormProps) {
-  const { upsert } = useMonitors();
+  const { monitors, upsert } = useMonitors();
   const toast = useToast();
   const initial = useMemo(() => (monitor ? draftFrom(monitor) : emptyDraft()), [monitor]);
   const [draft, setDraft] = useState(initial);
@@ -300,6 +305,7 @@ function MonitorForm({ monitor, onDone, onDirtyChange, closeRequest }: FormProps
   }, [draft.intervalSeconds]);
 
   const isPush = draft.type === 'push';
+  const suggestions = groupSuggestions(groupNames(monitors ?? []), draft.group);
 
   return (
     <form ref={formRef} className="sheet-form" onSubmit={onSubmit} noValidate>
@@ -371,6 +377,19 @@ function MonitorForm({ monitor, onDone, onDirtyChange, closeRequest }: FormProps
             options={intervalOptions}
             error={fields.intervalSeconds}
           />
+          <TextRow label="Gruppe" value={draft.group} onValue={(value) => update('group', value)} error={fields.group} placeholder="Keine" autoCapitalize="sentences" autoComplete="off" />
+          {suggestions.length > 0 && (
+            <div className="row group-chips" role="group" aria-label="Vorhandene Gruppen">
+              {suggestions.map((name) => {
+                const chosen = sameGroupName(name, draft.group);
+                return (
+                  <button key={name} type="button" className={`group-chip pressable${chosen ? ' is-selected' : ''}`} aria-pressed={chosen} title={name} onClick={() => update('group', chosen ? '' : name)}>
+                    {name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </Group>
 
         {isPush && !editing && (

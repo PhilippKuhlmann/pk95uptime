@@ -110,8 +110,8 @@ export function StatusPageAdmin() {
       return removers[Math.min(index, removers.length - 1)] ?? form.querySelector<HTMLElement>('.sp-available .btn');
     });
   };
-  const addEntry = (monitorId: string, publicName: string, position: number) => {
-    set({ monitors: [...config.monitors, { monitorId, publicName, group: '' }] });
+  const addEntry = (monitorId: string, publicName: string, group: string, position: number) => {
+    set({ monitors: [...config.monitors, { monitorId, publicName, group }] });
     focusAfterUpdate((form) => {
       const adders = form.querySelectorAll<HTMLElement>('.sp-available .btn');
       const removers = form.querySelectorAll<HTMLElement>('.sp-entry .btn-danger');
@@ -147,7 +147,7 @@ export function StatusPageAdmin() {
 
         <Group
           title="Dienste auf der Seite"
-          footer="Wähle einen Anzeigenamen, der das Ziel nicht verrät: „Website“ statt „db-prod-3.intern“. Adressen und Fehlermeldungen erscheinen nie öffentlich."
+          footer="Wähle einen Anzeigenamen, der das Ziel nicht verrät: „Website“ statt „db-prod-3.intern“. Adressen und Fehlermeldungen erscheinen nie öffentlich. Die Gruppe ist mit der des Monitors vorbelegt und wird erst mit dem Sichern öffentlich."
         >
           {config.monitors.length === 0 ? (
             <div className="row row-muted">Noch keine Dienste ausgewählt.</div>
@@ -209,7 +209,7 @@ export function StatusPageAdmin() {
                     type="button"
                     className="btn btn-tinted btn-compact pressable"
                     aria-label={`${monitor.name} hinzufügen`}
-                    onClick={() => addEntry(monitor.id, monitor.name, position)}
+                    onClick={() => addEntry(monitor.id, monitor.name, monitor.group, position)}
                   >
                     <IconPlus size={16} />
                     Hinzufügen

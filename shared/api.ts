@@ -71,6 +71,11 @@ export type MonitorInput = {
   retryIntervalSeconds: number;
   config: MonitorConfig;
   channelIds: string[];
+  /**
+   * Named group, at most 60 characters. "" means no group. Left out on PUT, the group stays as it
+   * is. A name differing only in case from an existing group takes that group's spelling.
+   */
+  group?: string;
 };
 
 /** Row in the monitor list. Also the payload of the SSE "monitor" event. */
@@ -80,6 +85,8 @@ export type MonitorSummary = {
   type: MonitorType;
   /** Human readable target, e.g. the URL or host:port. Never exposed publicly. */
   target: string;
+  /** "" means no group. Admin only: the status page keeps its own public group per entry. */
+  group: string;
   status: MonitorStatus;
   /** Epoch ms when the current status began. */
   statusSince: number;
@@ -140,6 +147,16 @@ export type CheckResult = {
 
 /** Body of POST /api/monitors/test. Runs once and saves nothing. */
 export type MonitorTestInput = { timeoutSeconds: number; config: MonitorConfig };
+
+/** Body of POST /api/monitors/groups/rename. Onto an existing group merges; to "" removes the group. */
+export type GroupRenameInput = { from: string; to: string };
+
+export type GroupRenameResult = {
+  /** The name that was stored: an existing group's spelling after a merge. */
+  group: string;
+  /** Every monitor that changed. Each one is also published as an SSE "monitor" event. */
+  monitors: MonitorSummary[];
+};
 
 // ── Notification channels ────────────────────────────────────────────────
 

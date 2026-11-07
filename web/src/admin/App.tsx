@@ -172,7 +172,7 @@ function PhoneStack({
   useEffect(() => {
     if (id || !lastRowId.current) return;
     const row = document.querySelector<HTMLElement>(`[data-monitor-row="${CSS.escape(lastRowId.current)}"]`);
-    (row ?? document.querySelector<HTMLElement>('[data-monitor-row], .sidebar .placeholder .btn'))?.focus({ preventScroll: true });
+    (row ?? document.querySelector<HTMLElement>('[data-nav], .sidebar .placeholder .btn'))?.focus({ preventScroll: true });
   }, [id]);
 
   // offset stays null until the finger has shown it means a horizontal drag.
@@ -324,7 +324,7 @@ function Shell({ auth, onLoggedOut }: { auth: AuthState; onLoggedOut: () => void
     const main = mainRef.current;
     const target =
       main?.querySelector<HTMLElement>('h1[tabindex]') ??
-      (narrow && route.name === 'monitors' ? document.querySelector<HTMLElement>('.monitor-list a[tabindex="0"]') : null) ??
+      (narrow && route.name === 'monitors' ? document.querySelector<HTMLElement>('.sidebar [data-nav][tabindex="0"]') : null) ??
       main;
     target?.focus();
   };
@@ -342,7 +342,7 @@ function Shell({ auth, onLoggedOut }: { auth: AuthState; onLoggedOut: () => void
         aria-label="Monitore"
       >
         <div className="sidebar-scroll">
-          <MonitorSidebarContent selectedId={narrow ? null : monitorId} onAdd={openNew} />
+          <MonitorSidebarContent selectedId={narrow ? null : monitorId} revealId={monitorId} onAdd={openNew} />
         </div>
         {narrow && <motion.div className="stack-dim" style={{ opacity: dimOpacity }} aria-hidden="true" />}
       </motion.aside>

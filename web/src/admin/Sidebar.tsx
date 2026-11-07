@@ -1,12 +1,28 @@
-import { motion } from 'motion/react';
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { Fragment, useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import type { MonitorSummary } from '../../../shared/api.ts';
 import { formatClock, formatLatency } from '../lib/format.ts';
+import {
+  buildSections,
+  collapsedAfterRename,
+  groupNames,
+  hasGroups,
+  headerKey,
+  matchesSearch,
+  navKeys,
+  NO_GROUP_LABEL,
+  parseCollapsed,
+  rovingStop,
+  rowKey,
+  sectionAlerts,
+  type Section,
+} from '../lib/groups.ts';
 import { useIsNarrow, useReducedMotion } from '../lib/hooks.ts';
 import { thinTicks } from '../lib/ticks.ts';
 import { StatusSymbol, statusTone } from '../ui/StatusSymbol.tsx';
-import { IconPlus, IconPulse, IconSearch } from './icons.tsx';
-import { SPRING_DEFAULT } from './motion.ts';
+import { GroupRenameDialog, type RenameTarget } from './GroupRename.tsx';
+import { IconChevronDown, IconPencil, IconPlus, IconPulse, IconSearch } from './icons.tsx';
+import { FADE, SPRING_DEFAULT, SPRING_FAST } from './motion.ts';
 import { linkHandler, monitorPath, navigate } from './router.ts';
 import { overallState, STATUS_LABEL, useMonitors, warnText } from './store.tsx';
 import { ErrorState } from './ui.tsx';
@@ -66,6 +82,7 @@ function Row({ monitor, selected, tabStop, narrow, onFocus }: { monitor: Monitor
         className={`monitor-row pressable${selected ? ' is-selected' : ''}`}
         aria-current={selected ? 'page' : undefined}
         data-monitor-row={monitor.id}
+        data-nav={rowKey(monitor.id)}
         tabIndex={tabStop ? 0 : -1}
         onFocus={onFocus}
         // Enter moves on to the detail. A mouse click stays in the list, where the arrow keys work.
@@ -82,6 +99,125 @@ function Row({ monitor, selected, tabStop, narrow, onFocus }: { monitor: Monitor
         </span>
         <Sparkline values={monitor.sparkline} />
       </a>
+    </motion.li>
+  );
+}
+
+const COLLAPSED_KEY = 'uptime.sidebar.collapsed';
+
+function readCollapsed(): Set<string> {
+  try {
+    return parseCollapsed(window.localStorage.getItem(COLLAPSED_KEY));
+  } catch {
+    return new Set();
+  }
+}
+
+/** From what is stored now rather than from this tab's state, so another tab's choices stay. */
+function storeCollapsed(change: (stored: Set<string>) => Set<string>): void {
+  try {
+    window.localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...change(readCollapsed())]));
+  } catch {
+    // Without storage the state simply lasts until the page is reloaded.
+  }
+}
+
+/** Fades out fast, so the sections below can slide over it without the text ever mixing. */
+const SECTION_EXIT = { opacity: 0, transition: { duration: 0.12, ease: 'linear' } } as const;
+
+function MonitorSection({
+  section,
+  open,
+  searching,
+  stop,
+  selectedId,
+  narrow,
+  onToggle,
+  onRename,
+  onHeaderFocus,
+  onRowFocus,
+}: {
+  section: Section;
+  open: boolean;
+  searching: boolean;
+  stop: string | undefined;
+  selectedId: string | null;
+  narrow: boolean;
+  onToggle: (group: string, button: HTMLButtonElement) => void;
+  onRename: (group: string, button: HTMLButtonElement) => void;
+  onHeaderFocus: (group: string) => void;
+  onRowFocus: (id: string) => void;
+}) {
+  const reduced = useReducedMotion();
+  const rowsId = useId();
+  const { group, monitors } = section;
+  const label = group || NO_GROUP_LABEL;
+  const key = headerKey(group);
+  const stopHere = stop === key ? 0 : -1;
+  return (
+    // The rows of a closing section leave the flow at once. The sections below are opaque and painted
+    // later, so they slide over those rows, and on opening uncover the new ones.
+    <motion.li className="monitor-section" layout={reduced ? false : 'position'} transition={SPRING_DEFAULT}>
+      <div className="section-head">
+        <h2 className="section-heading">
+          <button
+            type="button"
+            className="section-toggle pressable"
+            aria-expanded={open}
+            aria-controls={open ? rowsId : undefined}
+            aria-disabled={searching || undefined}
+            data-nav={key}
+            data-section-toggle={group}
+            tabIndex={stopHere}
+            onFocus={() => onHeaderFocus(group)}
+            onClick={(event) => onToggle(group, event.currentTarget)}
+          >
+            <motion.span className="section-chevron" initial={false} animate={{ rotate: open ? 0 : -90 }} transition={reduced ? { duration: 0 } : SPRING_FAST}>
+              <IconChevronDown size={14} />
+            </motion.span>
+            <span className="section-title">
+              <span className="section-label">
+                <span className="section-name" title={label}>
+                  {label}
+                </span>
+                <span className="section-count tabular">
+                  {monitors.length}
+                  <span className="sr-only"> {monitors.length === 1 ? 'Monitor' : 'Monitore'}</span>
+                </span>
+              </span>
+              {sectionAlerts(monitors).map((alert) => (
+                <span key={alert.status} className={`section-alert tabular ${statusTone(alert.status)}`}>
+                  <StatusSymbol status={alert.status} size={14} />
+                  {alert.text}
+                </span>
+              ))}
+            </span>
+          </button>
+        </h2>
+        {group !== '' && !searching && (
+          <button
+            type="button"
+            className="section-rename pressable"
+            aria-label={`Gruppe ${group} umbenennen`}
+            title="Umbenennen"
+            data-nav-owner={key}
+            tabIndex={stopHere}
+            onFocus={() => onHeaderFocus(group)}
+            onClick={(event) => onRename(group, event.currentTarget)}
+          >
+            <IconPencil size={14} />
+          </button>
+        )}
+      </div>
+      <AnimatePresence initial={false} mode="popLayout">
+        {open && (
+          <motion.ul key="rows" id={rowsId} className="monitor-list" aria-label={label} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={reduced ? undefined : SECTION_EXIT} transition={FADE}>
+            {monitors.map((monitor) => (
+              <Row key={monitor.id} monitor={monitor} selected={monitor.id === selectedId} tabStop={stop === rowKey(monitor.id)} narrow={narrow} onFocus={() => onRowFocus(monitor.id)} />
+            ))}
+          </motion.ul>
+        )}
+      </AnimatePresence>
     </motion.li>
   );
 }
@@ -105,25 +241,47 @@ function ListSkeleton() {
 
 type Props = {
   selectedId: string | null;
+  /** The monitor open right now, also on a phone, where it covers the list. Its group opens. */
+  revealId: string | null;
   onAdd: (trigger: HTMLElement) => void;
 };
 
-export function MonitorSidebarContent({ selectedId, onAdd }: Props) {
+export function MonitorSidebarContent({ selectedId, revealId, onAdd }: Props) {
   const { monitors, loadError, reload, connectionLost, staleSince } = useMonitors();
   const [query, setQuery] = useState('');
   const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [focusedHeader, setFocusedHeader] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [renaming, setRenaming] = useState<RenameTarget | null>(null);
+  const [revealed, setRevealed] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const narrow = useIsNarrow();
 
   const overall = monitors ? overallState(monitors) : null;
   const needle = query.trim().toLocaleLowerCase('de');
-  const filtered = monitors?.filter(
-    (monitor) => !needle || monitor.name.toLocaleLowerCase('de').includes(needle) || monitor.target.toLocaleLowerCase('de').includes(needle),
-  );
+  const searching = needle !== '';
+  const filtered = monitors?.filter((monitor) => matchesSearch(monitor, needle));
+  const sections = monitors && filtered && hasGroups(monitors) ? buildSections(filtered) : null;
 
+  // Opens in the same commit as the selection, so the row is there for the scroll below. Only a
+  // new selection or group does this: the group can be closed again, and that choice stays stored.
+  // A search leaves it all alone, so walking through the hits does not open every group on the way.
+  const reveal = monitors?.find((monitor) => monitor.id === revealId);
+  const revealKey = reveal ? `${reveal.id}\n${reveal.group}` : null;
+  if (!searching && revealKey !== revealed) {
+    setRevealed(revealKey);
+    if (reveal && collapsed.has(reveal.group)) {
+      const next = new Set(collapsed);
+      next.delete(reveal.group);
+      setCollapsed(next);
+    }
+  }
+
+  const keys = sections ? navKeys(sections, collapsed, searching) : (filtered ?? []).map((monitor) => rowKey(monitor.id));
+  const selected = monitors?.find((monitor) => monitor.id === selectedId);
   // The list is one tab stop, so the keyboard reaches the detail without passing every row.
-  const tabStopId = filtered?.find((monitor) => monitor.id === selectedId)?.id ?? filtered?.find((monitor) => monitor.id === focusedId)?.id ?? filtered?.[0]?.id;
+  const stop = rovingStop(keys, { focusedHeader, selectedId, selectedGroup: selected ? selected.group : null, focusedRowId: focusedId });
 
   // A deep link can select a row far down the list. A live re-sort must not move the scroll position.
   const listReady = monitors !== null;
@@ -139,17 +297,50 @@ export function MonitorSidebarContent({ selectedId, onAdd }: Props) {
 
   const noHits = Boolean(filtered && monitors && monitors.length > 0 && filtered.length === 0);
 
+  const focusFirstOf = (selector: string) => listRef.current?.querySelector<HTMLElement>(selector);
+
   const onListKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
-    const rows = [...(listRef.current?.querySelectorAll<HTMLAnchorElement>('a') ?? [])];
-    const index = rows.indexOf(document.activeElement as HTMLAnchorElement);
-    const targets: Record<string, number> = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: rows.length - 1 };
+    const active = document.activeElement as HTMLElement | null;
+    const index = keys.indexOf(active?.dataset.nav ?? active?.dataset.navOwner ?? '');
+    const targets: Record<string, number> = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: keys.length - 1 };
     const target = targets[event.key];
-    const next = target === undefined ? undefined : rows[target];
+    const key = target === undefined ? undefined : keys[target];
+    const next = key === undefined ? null : focusFirstOf(`[data-nav="${CSS.escape(key)}"]`);
     if (!next) return;
     event.preventDefault();
     next.focus();
     // Side by side the detail follows the selection. On a phone it would cover the list.
-    if (!narrow) navigate(next.getAttribute('href') ?? '/', { keepFocus: true });
+    if (!narrow && next.dataset.monitorRow) navigate(next.getAttribute('href') ?? '/', { keepFocus: true });
+  };
+
+  // Leaving the list hands the tab stop back to the selection.
+  const onListBlur = (event: FocusEvent<HTMLUListElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setFocusedHeader(null);
+  };
+
+  const toggleGroup = (group: string, button: HTMLButtonElement) => {
+    if (searching) return;
+    const closing = !collapsed.has(group);
+    // A click does not focus a button in every browser, and focus must not leave with its row.
+    if (closing && button.closest('.monitor-section')?.contains(document.activeElement)) button.focus({ preventScroll: true });
+    const apply = (current: ReadonlySet<string>) => {
+      const next = new Set(current);
+      if (closing) next.add(group);
+      else next.delete(group);
+      return next;
+    };
+    setCollapsed(apply(collapsed));
+    storeCollapsed(apply);
+  };
+
+  const onRenamed = (from: string, to: string, targetExisted: boolean) => {
+    const apply = (current: ReadonlySet<string>) => collapsedAfterRename(current, from, to, targetExisted);
+    setCollapsed(apply(collapsed));
+    storeCollapsed(apply);
+    setRenaming(null);
+    // The button that opened the dialog can be gone with the old name, and the page is inert until
+    // the dialog has let go.
+    requestAnimationFrame(() => (focusFirstOf(`[data-section-toggle="${CSS.escape(to)}"]`) ?? focusFirstOf('[data-nav][tabindex="0"]'))?.focus());
   };
 
   return (
@@ -245,13 +436,38 @@ export function MonitorSidebarContent({ selectedId, onAdd }: Props) {
         </div>
       )}
 
-      {filtered && filtered.length > 0 && (
+      {filtered && filtered.length > 0 && !sections && (
         <ul ref={listRef} className="monitor-list" onKeyDown={onListKeyDown} aria-label="Monitore">
           {filtered.map((monitor) => (
-            <Row key={monitor.id} monitor={monitor} selected={monitor.id === selectedId} tabStop={monitor.id === tabStopId} narrow={narrow} onFocus={() => setFocusedId(monitor.id)} />
+            <Row key={monitor.id} monitor={monitor} selected={monitor.id === selectedId} tabStop={stop === rowKey(monitor.id)} narrow={narrow} onFocus={() => setFocusedId(monitor.id)} />
           ))}
         </ul>
       )}
+
+      {sections && sections.length > 0 && (
+        <ul ref={listRef} className="monitor-sections" onKeyDown={onListKeyDown} onBlur={onListBlur} aria-label="Monitore">
+          {sections.map((section) => (
+            <MonitorSection
+              key={headerKey(section.group)}
+              section={section}
+              open={searching || !collapsed.has(section.group)}
+              searching={searching}
+              stop={stop}
+              selectedId={selectedId}
+              narrow={narrow}
+              onToggle={toggleGroup}
+              onRename={(group, trigger) => setRenaming({ group, trigger })}
+              onHeaderFocus={setFocusedHeader}
+              onRowFocus={(id) => {
+                setFocusedHeader(null);
+                setFocusedId(id);
+              }}
+            />
+          ))}
+        </ul>
+      )}
+
+      <GroupRenameDialog target={renaming} names={groupNames(monitors ?? [])} onClose={() => setRenaming(null)} onRenamed={onRenamed} />
     </>
   );
 }

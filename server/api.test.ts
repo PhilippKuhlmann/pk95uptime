@@ -115,6 +115,7 @@ describe('sessions and passwords', () => {
       ['POST', '/api/monitors'],
       ['GET', '/api/monitors/x'],
       ['POST', '/api/monitors/test'],
+      ['POST', '/api/monitors/groups/rename'],
       ['GET', '/api/channels'],
       ['GET', '/api/status-page'],
       ['GET', '/api/events'],
@@ -1186,6 +1187,7 @@ describe('public status endpoint', () => {
   const SECRET_PORT = 54321;
   const SECRET_MESSAGE = 'Interner-Fehler-XYZ-Statuscode-599';
   const SECRET_LATENCY = 987654;
+  const SECRET_GROUP = 'Geheime-Monitorgruppe-QRS';
 
   let server: TestServer;
   let admin: Client;
@@ -1195,8 +1197,8 @@ describe('public status endpoint', () => {
     server = await freshServer({ overrides: { scheduler: { check: async () => ({ status: 'up', latencyMs: SECRET_LATENCY, message: SECRET_MESSAGE, certExpiresAt: 2_000_000_000_000 }) } } });
     admin = await setupAdmin(server);
     const create = async (input: MonitorInput) => (await admin.json<MonitorDetail>('POST', '/api/monitors', input)).body;
-    fixtures.http = await create(monitorInput({ ...HTTP_CONFIG, url: `https://${SECRET_HOST}:${SECRET_PORT}/admin/geheimer-pfad` }, { name: 'Interner Monitorname A' }));
-    fixtures.tcp = await create(monitorInput({ type: 'tcp', host: SECRET_HOST, port: SECRET_PORT }, { name: 'Interner Monitorname B' }));
+    fixtures.http = await create(monitorInput({ ...HTTP_CONFIG, url: `https://${SECRET_HOST}:${SECRET_PORT}/admin/geheimer-pfad` }, { name: 'Interner Monitorname A', group: SECRET_GROUP }));
+    fixtures.tcp = await create(monitorInput({ type: 'tcp', host: SECRET_HOST, port: SECRET_PORT }, { name: 'Interner Monitorname B', group: SECRET_GROUP }));
     fixtures.push = await create(monitorInput({ type: 'push', graceSeconds: 60 }, { name: 'Interner Monitorname C' }));
     fixtures.hidden = await create(monitorInput(HTTP_CONFIG, { name: 'Nicht freigegeben' }));
 
@@ -1241,6 +1243,8 @@ describe('public status endpoint', () => {
       'geheimer-pfad',
       'https://',
       SECRET_MESSAGE,
+      SECRET_GROUP,
+      'group_name',
       'Statuscode',
       String(SECRET_LATENCY),
       'Nicht freigegeben',
@@ -1574,7 +1578,7 @@ describe('storage and config', () => {
     const mode = server.runtime.db.prepare('PRAGMA journal_mode').get() as { journal_mode: string };
     assert.equal(mode.journal_mode, 'wal');
     const version = server.runtime.db.prepare('PRAGMA user_version').get() as { user_version: number };
-    assert.equal(version.user_version, 1);
+    assert.equal(version.user_version, 2);
   });
 
   test('config defaults and validation', () => {

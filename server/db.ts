@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 /** Each entry moves the schema one version forward. Never edit an entry after release. */
-const MIGRATIONS: string[] = [
+export const MIGRATIONS: string[] = [
   `
   CREATE TABLE monitors (
     id TEXT PRIMARY KEY,
@@ -95,6 +95,9 @@ const MIGRATIONS: string[] = [
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   );
+  `,
+  `
+  ALTER TABLE monitors ADD COLUMN group_name TEXT NOT NULL DEFAULT '';
   `,
 ];
 
