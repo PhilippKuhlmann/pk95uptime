@@ -1,0 +1,497 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { isIP } from 'node:net';
+import type { DatabaseSync } from 'node:sqlite';
+import type {
+  HistoryPoint,
+  HistoryRange,
+  Incident,
+  MonitorConfig,
+  MonitorDetail,
+  MonitorInput,
+  MonitorStatus,
+  MonitorSummary,
+  MonitorType,
+} from '../shared/api.ts';
+import { transaction } from './db.ts';
+import { DAY_MS, dayKey, percent } from './format.ts';
+import { nextState, pauseState, resumeState, type Alert, type CheckOutcome, type RuntimeState, type StateEvent } from './state.ts';
+
+export type MonitorRow = {
+  id: string;
+  name: string;
+  type: MonitorType;
+  config: string;
+  interval_seconds: number;
+  timeout_seconds: number;
+  retries: number;
+  retry_interval_seconds: number;
+  push_token: string | null;
+  status: MonitorStatus;
+  status_since: number;
+  consecutive_failures: number;
+  last_check_at: number | null;
+  last_latency_ms: number | null;
+  last_message: string | null;
+  last_signal_at: number | null;
+  cert_expires_at: number | null;
+  last_cert_alert_days: number | null;
+  created_at: number;
+};
+
+export type AppliedResult = {
+  row: MonitorRow;
+  alerts: Alert[];
+  retry: boolean;
+};
+
+const RANGE_MS: Record<HistoryRange, number> = {
+  '1h': 60 * 60 * 1000,
+  '24h': DAY_MS,
+  '7d': 7 * DAY_MS,
+  '30d': 30 * DAY_MS,
+};
+const MAX_HISTORY_BUCKETS = 300;
+const SPARKLINE_POINTS = 40;
+
+export function parseConfig(row: MonitorRow): MonitorConfig {
+  return JSON.parse(row.config) as MonitorConfig;
+}
+
+function runtimeOf(row: MonitorRow): RuntimeState {
+  return {
+    status: row.status,
+    statusSince: row.status_since,
+    consecutiveFailures: row.consecutive_failures,
+    certExpiresAt: row.cert_expires_at,
+    lastCertAlertDays: row.last_cert_alert_days,
+  };
+}
+
+function certWarnDays(config: MonitorConfig): number {
+  if (config.type === 'http') return config.certWarnDays;
+  if (config.type === 'certificate') return config.warnDays;
+  return 0;
+}
+
+function hostAndPort(host: string, port: number | string): string {
+  return isIP(host) === 6 ? `[${host}]:${port}` : `${host}:${port}`;
+}
+
+/** Where the certificate state of a monitor comes from, or null if it has no certificate. */
+function certTarget(config: MonitorConfig): string | null {
+  if (config.type === 'certificate') return hostAndPort(config.host.toLowerCase(), config.port);
+  if (config.type !== 'http') return null;
+  try {
+    const url = new URL(config.url);
+    return url.protocol === 'https:' ? `${url.hostname}:${url.port || '443'}` : null;
+  } catch {
+    return null;
+  }
+}
+
+export function monitorTarget(config: MonitorConfig): string {
+  switch (config.type) {
+    case 'http': {
+      try {
+        const url = new URL(config.url);
+        url.username = '';
+        url.password = '';
+        return url.href;
+      } catch {
+        return '';
+      }
+    }
+    case 'tcp':
+    case 'certificate':
+      return hostAndPort(config.host, config.port);
+    case 'ping':
+      return config.host;
+    case 'dns':
+      return `${config.host} (${config.recordType})`;
+    case 'push':
+      return 'Push';
+  }
+}
+
+/** The host a certificate belongs to, for alert texts. */
+export function certHost(config: MonitorConfig, fallback: string): string {
+  if (config.type === 'certificate') return config.host;
+  if (config.type === 'http') {
+    try {
+      return new URL(config.url).hostname;
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
+}
+
+export class MonitorStore {
+  private readonly db: DatabaseSync;
+
+  constructor(db: DatabaseSync) {
+    this.db = db;
+  }
+
+  list(): MonitorRow[] {
+    return this.db.prepare('SELECT * FROM monitors ORDER BY name COLLATE NOCASE, id').all() as unknown as MonitorRow[];
+  }
+
+  get(id: string): MonitorRow | null {
+    return (this.db.prepare('SELECT * FROM monitors WHERE id = ?').get(id) as unknown as MonitorRow | undefined) ?? null;
+  }
+
+  getByPushToken(token: string): MonitorRow | null {
+    return (this.db.prepare('SELECT * FROM monitors WHERE push_token = ?').get(token) as unknown as MonitorRow | undefined) ?? null;
+  }
+
+  create(input: MonitorInput, now: number): MonitorRow {
+    const id = randomUUID();
+    transaction(this.db, () => {
+      this.db
+        .prepare(
+          `INSERT INTO monitors (id, name, type, config, interval_seconds, timeout_seconds, retries,
+             retry_interval_seconds, push_token, status, status_since, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+        )
+        .run(
+          id,
+          input.name,
+          input.config.type,
+          JSON.stringify(input.config),
+          input.intervalSeconds,
+          input.timeoutSeconds,
+          input.retries,
+          input.retryIntervalSeconds,
+          input.config.type === 'push' ? randomBytes(32).toString('base64url') : null,
+          now,
+          now,
+        );
+      this.setChannels(id, input.channelIds);
+    });
+    return this.get(id) as MonitorRow;
+  }
+
+  update(id: string, input: MonitorInput, now: number): MonitorRow | null {
+    const existing = this.get(id);
+    if (!existing) return null;
+
+    const configJson = JSON.stringify(input.config);
+    const typeChanged = input.config.type !== existing.type;
+    // Certificate state belongs to the old target. Any other edit (keyword, accepted
+    // codes) keeps it, or the alarms already sent would all be sent again.
+    const certChanged = typeChanged || certTarget(input.config) !== certTarget(parseConfig(existing));
+    const isPush = input.config.type === 'push';
+    const token = isPush ? (existing.push_token ?? randomBytes(32).toString('base64url')) : null;
+
+    transaction(this.db, () => {
+      this.db
+        .prepare(
+          `UPDATE monitors SET name = ?, type = ?, config = ?, interval_seconds = ?, timeout_seconds = ?,
+             retries = ?, retry_interval_seconds = ?, push_token = ?, consecutive_failures = 0,
+             cert_expires_at = ?, last_cert_alert_days = ?
+           WHERE id = ?`,
+        )
+        .run(
+          input.name,
+          input.config.type,
+          configJson,
+          input.intervalSeconds,
+          input.timeoutSeconds,
+          input.retries,
+          input.retryIntervalSeconds,
+          token,
+          certChanged ? null : existing.cert_expires_at,
+          certChanged ? null : existing.last_cert_alert_days,
+          id,
+        );
+      this.setChannels(id, input.channelIds);
+      if (typeChanged) this.startOver(existing, now);
+    });
+    return this.get(id);
+  }
+
+  /**
+   * After a type change nothing known about the monitor still applies, so it counts as
+   * new: a push monitor gets its chance to send a first signal, instead of a false alarm
+   * for a signal it never knew to send. An open incident ends silently, as with pausing.
+   */
+  private startOver(existing: MonitorRow, now: number): void {
+    const paused = existing.status === 'paused';
+    this.db
+      .prepare(
+        `UPDATE monitors SET status = ?, status_since = ?, last_check_at = NULL, last_latency_ms = NULL,
+           last_message = NULL, last_signal_at = NULL WHERE id = ?`,
+      )
+      .run(paused ? 'paused' : 'pending', paused ? existing.status_since : now, existing.id);
+    this.applyIncidentEvents(existing.id, [{ type: 'incident-close', at: now }]);
+  }
+
+  delete(id: string): boolean {
+    return this.db.prepare('DELETE FROM monitors WHERE id = ?').run(id).changes > 0;
+  }
+
+  channelIds(id: string): string[] {
+    const rows = this.db.prepare('SELECT channel_id FROM monitor_channels WHERE monitor_id = ?').all(id) as { channel_id: string }[];
+    return rows.map((row) => row.channel_id);
+  }
+
+  private setChannels(id: string, channelIds: string[]): void {
+    this.db.prepare('DELETE FROM monitor_channels WHERE monitor_id = ?').run(id);
+    const insert = this.db.prepare('INSERT OR IGNORE INTO monitor_channels (monitor_id, channel_id) VALUES (?, ?)');
+    for (const channelId of channelIds) insert.run(id, channelId);
+  }
+
+  private writeRuntime(id: string, state: RuntimeState): void {
+    this.db
+      .prepare(
+        `UPDATE monitors SET status = ?, status_since = ?, consecutive_failures = ?,
+           cert_expires_at = ?, last_cert_alert_days = ? WHERE id = ?`,
+      )
+      .run(state.status, state.statusSince, state.consecutiveFailures, state.certExpiresAt, state.lastCertAlertDays, id);
+  }
+
+  private applyIncidentEvents(id: string, events: StateEvent[]): void {
+    for (const event of events) {
+      if (event.type === 'incident-open') {
+        this.db
+          .prepare('INSERT INTO incidents (id, monitor_id, started_at, resolved_at, cause) VALUES (?, ?, ?, NULL, ?)')
+          .run(randomUUID(), id, event.at, event.cause);
+      } else if (event.type === 'incident-close') {
+        this.db.prepare('UPDATE incidents SET resolved_at = ? WHERE monitor_id = ? AND resolved_at IS NULL').run(event.at, id);
+      }
+    }
+  }
+
+  /**
+   * Runs the state machine for one check result and persists the outcome atomically.
+   * Returns null when the monitor is gone or paused, so a late result changes nothing.
+   */
+  applyResult(id: string, result: CheckOutcome, options: { signal?: boolean; ignoreRetries?: boolean } = {}): AppliedResult | null {
+    const applied = transaction(this.db, (): { alerts: Alert[]; retry: boolean } | null => {
+      const row = this.get(id);
+      if (!row || row.status === 'paused') return null;
+
+      const config = parseConfig(row);
+      const transition = nextState(
+        {
+          ...runtimeOf(row),
+          retries: options.ignoreRetries ? 0 : row.retries,
+          certWarnDays: certWarnDays(config),
+        },
+        result,
+      );
+
+      this.writeRuntime(id, transition.state);
+      this.db
+        .prepare(
+          `UPDATE monitors SET last_check_at = ?, last_latency_ms = ?, last_message = ?,
+             last_signal_at = CASE WHEN ? THEN ? ELSE last_signal_at END
+           WHERE id = ?`,
+        )
+        .run(result.at, result.latencyMs, result.message, options.signal ? 1 : 0, result.at, id);
+
+      this.db
+        .prepare('INSERT INTO heartbeats (monitor_id, at, status, latency_ms, message) VALUES (?, ?, ?, ?, ?)')
+        .run(id, result.at, transition.heartbeat, result.latencyMs, transition.heartbeat === 'up' ? null : result.message);
+
+      // Attempts inside the retry budget do not count towards uptime.
+      if (transition.heartbeat !== 'pending') {
+        const isUp = transition.heartbeat !== 'down';
+        const latency = isUp ? result.latencyMs : null;
+        this.db
+          .prepare(
+            `INSERT INTO daily_stats (monitor_id, day, up_checks, down_checks, latency_sum, latency_count)
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON CONFLICT (monitor_id, day) DO UPDATE SET
+               up_checks = up_checks + excluded.up_checks,
+               down_checks = down_checks + excluded.down_checks,
+               latency_sum = latency_sum + excluded.latency_sum,
+               latency_count = latency_count + excluded.latency_count`,
+          )
+          .run(id, dayKey(result.at), isUp ? 1 : 0, isUp ? 0 : 1, latency ?? 0, latency === null ? 0 : 1);
+      }
+
+      this.applyIncidentEvents(id, transition.events);
+
+      const alerts: Alert[] = [];
+      for (const event of transition.events) {
+        if (event.type === 'alert') alerts.push(event.alert);
+      }
+      return { alerts, retry: transition.retry };
+    });
+
+    if (!applied) return null;
+    return { row: this.get(id) as MonitorRow, ...applied };
+  }
+
+  pause(id: string, at: number): MonitorRow | null {
+    return transaction(this.db, () => {
+      const row = this.get(id);
+      if (!row) return null;
+      if (row.status === 'paused') return row;
+      const { state, events } = pauseState(runtimeOf(row), at);
+      this.writeRuntime(id, state);
+      this.applyIncidentEvents(id, events);
+      return this.get(id);
+    });
+  }
+
+  resume(id: string, at: number): MonitorRow | null {
+    return transaction(this.db, () => {
+      const row = this.get(id);
+      if (!row) return null;
+      if (row.status !== 'paused') return row;
+      this.writeRuntime(id, resumeState(runtimeOf(row), at));
+      return this.get(id);
+    });
+  }
+
+  // ── Read models ────────────────────────────────────────────────────────
+
+  private uptimeSince(id: string, since: number): number | null {
+    const row = this.db
+      .prepare(
+        `SELECT COALESCE(SUM(status IN ('up', 'warn')), 0) AS good, COALESCE(SUM(status = 'down'), 0) AS bad
+         FROM heartbeats WHERE monitor_id = ? AND at > ?`,
+      )
+      .get(id, since) as { good: number; bad: number };
+    return percent(row.good, row.good + row.bad);
+  }
+
+  /** Uptime over the last `days` calendar days, today included, from the daily totals. */
+  uptimeDays(id: string, days: number, now: number): number | null {
+    const row = this.db
+      .prepare(
+        `SELECT COALESCE(SUM(up_checks), 0) AS good, COALESCE(SUM(down_checks), 0) AS bad
+         FROM daily_stats WHERE monitor_id = ? AND day >= ?`,
+      )
+      .get(id, dayKey(now, -(days - 1))) as { good: number; bad: number };
+    return percent(row.good, row.good + row.bad);
+  }
+
+  private sparkline(id: string): (number | null)[] {
+    const rows = this.db
+      .prepare('SELECT status, latency_ms FROM heartbeats WHERE monitor_id = ? ORDER BY at DESC, id DESC LIMIT ?')
+      .all(id, SPARKLINE_POINTS) as { status: string; latency_ms: number | null }[];
+    return rows
+      .reverse()
+      .map((row) => {
+        if (row.status === 'down' || row.status === 'pending') return null;
+        // A push without `ping` has no latency but was a success, and null means failure.
+        return row.latency_ms ?? 0;
+      });
+  }
+
+  summary(row: MonitorRow, now: number): MonitorSummary {
+    return {
+      id: row.id,
+      name: row.name,
+      type: row.type,
+      target: monitorTarget(parseConfig(row)),
+      status: row.status,
+      statusSince: row.status_since,
+      retrying: row.status === 'down' ? 0 : row.consecutive_failures,
+      lastCheckAt: row.last_check_at,
+      lastLatencyMs: row.last_latency_ms,
+      lastMessage: row.last_message,
+      certExpiresAt: row.cert_expires_at,
+      uptime24h: this.uptimeSince(row.id, now - DAY_MS),
+      sparkline: this.sparkline(row.id),
+    };
+  }
+
+  detail(row: MonitorRow, now: number, baseUrl: string): MonitorDetail {
+    const avg = this.db
+      .prepare(
+        `SELECT AVG(latency_ms) AS value FROM heartbeats
+         WHERE monitor_id = ? AND at > ? AND status IN ('up', 'warn')`,
+      )
+      .get(row.id, now - DAY_MS) as { value: number | null };
+    return {
+      ...this.summary(row, now),
+      intervalSeconds: row.interval_seconds,
+      timeoutSeconds: row.timeout_seconds,
+      retries: row.retries,
+      retryIntervalSeconds: row.retry_interval_seconds,
+      config: parseConfig(row),
+      channelIds: this.channelIds(row.id),
+      pushUrl: row.push_token ? `${baseUrl}/api/push/${row.push_token}` : null,
+      uptime7d: this.uptimeDays(row.id, 7, now),
+      uptime30d: this.uptimeDays(row.id, 30, now),
+      uptime90d: this.uptimeDays(row.id, 90, now),
+      avgLatency24hMs: avg.value === null ? null : Math.round(avg.value),
+      createdAt: row.created_at,
+    };
+  }
+
+  history(id: string, range: HistoryRange, now: number): HistoryPoint[] {
+    const span = RANGE_MS[range];
+    const width = Math.ceil(span / MAX_HISTORY_BUCKETS);
+    const from = now - span;
+    const rows = this.db
+      .prepare(
+        `SELECT CAST((at - :from - 1) / :width AS INTEGER) AS bucket,
+           AVG(CASE WHEN status IN ('up', 'warn') THEN latency_ms END) AS avg_ms,
+           MIN(CASE WHEN status IN ('up', 'warn') THEN latency_ms END) AS min_ms,
+           MAX(CASE WHEN status IN ('up', 'warn') THEN latency_ms END) AS max_ms,
+           SUM(status IN ('up', 'warn')) AS up,
+           SUM(status = 'down') AS down
+         FROM heartbeats
+         WHERE monitor_id = :id AND at > :from AND at <= :now AND status != 'pending'
+         GROUP BY bucket ORDER BY bucket`,
+      )
+      .all({ id, from, width, now }) as {
+      bucket: number;
+      avg_ms: number | null;
+      min_ms: number | null;
+      max_ms: number | null;
+      up: number;
+      down: number;
+    }[];
+    return rows.map((row) => ({
+      at: from + row.bucket * width,
+      avgMs: row.avg_ms === null ? null : Math.round(row.avg_ms),
+      minMs: row.min_ms,
+      maxMs: row.max_ms,
+      up: row.up,
+      down: row.down,
+    }));
+  }
+
+  incidents(id: string, limit: number): Incident[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, monitor_id, started_at, resolved_at, cause FROM incidents
+         WHERE monitor_id = ? ORDER BY started_at DESC, id LIMIT ?`,
+      )
+      .all(id, limit) as { id: string; monitor_id: string; started_at: number; resolved_at: number | null; cause: string }[];
+    return rows.map((row) => ({
+      id: row.id,
+      monitorId: row.monitor_id,
+      startedAt: row.started_at,
+      resolvedAt: row.resolved_at,
+      cause: row.cause,
+    }));
+  }
+
+  dailyStats(id: string, fromDay: string): Map<string, { good: number; bad: number }> {
+    const rows = this.db
+      .prepare('SELECT day, up_checks, down_checks FROM daily_stats WHERE monitor_id = ? AND day >= ?')
+      .all(id, fromDay) as { day: string; up_checks: number; down_checks: number }[];
+    return new Map(rows.map((row) => [row.day, { good: row.up_checks, bad: row.down_checks }]));
+  }
+
+  /** Newest incidents across several monitors, for the public page. */
+  recentIncidents(ids: string[], since: number, limit: number): { monitor_id: string; started_at: number; resolved_at: number | null }[] {
+    if (ids.length === 0) return [];
+    const placeholders = ids.map(() => '?').join(', ');
+    return this.db
+      .prepare(
+        `SELECT monitor_id, started_at, resolved_at FROM incidents
+         WHERE monitor_id IN (${placeholders}) AND started_at >= ?
+         ORDER BY started_at DESC LIMIT ?`,
+      )
+      .all(...ids, since, limit) as { monitor_id: string; started_at: number; resolved_at: number | null }[];
+  }
+}

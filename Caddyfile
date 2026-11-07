@@ -1,0 +1,7 @@
+{$DOMAIN} {
+	# Compression would buffer the live event stream.
+	@compressible not path /api/events
+	encode @compressible zstd gzip
+
+	reverse_proxy app:3001
+}

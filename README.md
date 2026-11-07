@@ -1,0 +1,127 @@
+# Uptime
+
+Selbst gehostetes Monitoring für Websites, Server und Cronjobs: HTTP, TCP, Ping, DNS, Zertifikate und Push. Mit Benachrichtigungen über Telegram, Discord, Slack und E-Mail sowie einer öffentlichen Statusseite.
+
+## Installation auf dem VPS
+
+Voraussetzungen: ein Server mit Docker und dem Compose-Plugin, eine Domain und die Ports 80 und 443 in der Firewall.
+
+**1. DNS einrichten.** Lege einen `A`-Eintrag (und bei IPv6 einen `AAAA`-Eintrag) für deine Domain an, zum Beispiel `status.example.com`, der auf die IP des Servers zeigt. Warte, bis er aufgelöst wird:
+
+```sh
+dig +short status.example.com
+```
+
+Caddy holt das HTTPS-Zertifikat erst, wenn der Eintrag stimmt.
+
+**2. Code holen und konfigurieren.**
+
+```sh
+git clone <repository-url> uptime
+cd uptime
+cp .env.example .env
+nano .env   # DOMAIN eintragen, TZ bei Bedarf anpassen
+```
+
+**3. Starten.**
+
+```sh
+docker compose up -d --build
+```
+
+**4. Setup-Token aus dem Log lesen.** Beim ersten Start gibt es noch keinen Administrator. Der Server schreibt einen Einmal-Token ins Log, damit niemand sonst eine frische Instanz übernehmen kann:
+
+```sh
+docker compose logs app | grep Setup-Token
+```
+
+Bei jedem Neustart ohne Administrator entsteht ein neuer Token.
+
+**5. Einrichten.** Öffne `https://deine-domain`, gib den Token ein und lege Benutzername und Passwort an (mindestens 10 Zeichen). Danach ist die Einrichtung dauerhaft gesperrt.
+
+## Update
+
+```sh
+cd uptime
+git pull
+docker compose up -d --build
+```
+
+Die Datenbank wird beim Start automatisch migriert. Sichere sie vorher, wenn du auf Nummer sicher gehen willst.
+
+## Backup
+
+Alle Daten liegen im Docker-Volume `uptime_data` in `/data`. SQLite läuft im WAL-Modus, die reine Datei `uptime.db` zu kopieren reicht deshalb nur bei gestopptem Dienst.
+
+```sh
+docker compose stop app
+docker run --rm -v uptime_uptime_data:/data -v "$PWD":/backup alpine \
+  tar czf /backup/uptime-$(date +%F).tar.gz -C /data .
+docker compose start app
+```
+
+Der Name des Volumes richtet sich nach dem Projektordner, `docker volume ls` zeigt ihn. Zum Wiederherstellen den Dienst stoppen, das Archiv ins Volume entpacken und wieder starten.
+
+Das Backup enthält die Zugangsdaten deiner Benachrichtigungskanäle (Bot-Token, Webhook-URLs, SMTP-Passwort) im Klartext. Bewahre es entsprechend auf.
+
+## Ping-Rechte
+
+Ping braucht Raw-Sockets. `docker-compose.yml` entzieht dem Container alle Capabilities bis auf `NET_RAW`. Meldet ein Ping-Monitor „Keine Berechtigung für Ping“, fehlt diese Capability, zum Beispiel weil der Container ohne die Compose-Datei gestartet wurde.
+
+Ohne Docker unter Linux: Prüfe, ob `ping` als normaler Benutzer funktioniert. Falls nicht, hilft `sudo setcap cap_net_raw+ep "$(command -v ping)"`.
+
+## IPv6 und das Rate-Limit prüfen
+
+Noch nicht auf einem echten Server überprüftes Risiko: Das Standardnetz von Docker kennt nur IPv4. Mit einem `AAAA`-Eintrag können deshalb alle IPv6-Clients als dieselbe Adresse des Docker-Gateways erscheinen und sich ein Rate-Limit teilen. Dann könnten fünf Fehlversuche eines Fremden auch deine Anmeldung über IPv6 für 15 Minuten sperren.
+
+So prüfst du es, von einem Rechner mit IPv6. Der Aufruf zählt als ein Fehlversuch:
+
+```sh
+curl -6 -X POST -H 'Content-Type: application/json' \
+  -d '{"username":"test","password":"test"}' https://deine-domain/api/auth/login
+docker compose logs app | grep 'Anmeldung fehlgeschlagen'
+```
+
+Steht am Ende der Zeile dein IPv6-Netz (zum Beispiel `2001:db8:1:2::/64`), ist alles in Ordnung. Steht dort eine private IPv4-Adresse wie `172.18.0.1`, teilen sich die IPv6-Clients ein Limit. Dann entferne den `AAAA`-Eintrag oder aktiviere IPv6 für das Compose-Netz.
+
+## Überwache den Monitor von außen
+
+Uptime kann seinen eigenen Ausfall nicht melden. Fällt der Server aus, bleibt jede Benachrichtigung aus, und die Stille sieht genauso aus wie ein Zustand ohne Störungen. Richte deshalb bei einem externen Dienst eine Überwachung von `https://deine-domain/api/health` ein. Die Route antwortet ohne Anmeldung mit `{ "ok": true, "schedulerRunning": true }` und mit Status 503, wenn etwas nicht stimmt.
+
+## Push-Monitore
+
+Ein Push-Monitor wartet auf ein Signal, zum Beispiel am Ende eines Cronjobs. Die URL steht in den Details des Monitors:
+
+```sh
+curl -fsS "https://deine-domain/api/push/TOKEN"
+curl -fsS "https://deine-domain/api/push/TOKEN?status=down&msg=Backup%20fehlgeschlagen"
+curl -fsS "https://deine-domain/api/push/TOKEN?ping=42"
+```
+
+Bleibt das Signal länger als Intervall plus Kulanzzeit aus, gilt der Monitor als ausgefallen. Nach einem Neustart des Servers läuft die Frist neu ab dem Startzeitpunkt. Die Einstellung „Wiederholungen“ gilt für Push-Monitore nicht, denn jedes Signal ist eine eindeutige Aussage. Behandle die URL wie ein Passwort: Wer sie kennt, kann den Status des Monitors setzen.
+
+## Konfiguration
+
+| Variable | Standard | Bedeutung |
+| --- | --- | --- |
+| `PORT` | `3001` | Port des Servers |
+| `HOST` | `0.0.0.0` | Adresse, an die der Server bindet |
+| `DATA_DIR` | `./data` | Ablage der SQLite-Datenbank |
+| `PUBLIC_URL` | | Öffentliche URL, für Push-URLs. Mit `https://` erhalten Cookies das Attribut `Secure` |
+| `TRUST_PROXY` | | `1` wertet `X-Forwarded-For` aus. Nur hinter einem eigenen Proxy setzen, sonst lässt sich das Rate-Limit umgehen |
+| `RETENTION_DAYS` | `30` | Aufbewahrung der Rohdaten in Tagen |
+| `TZ` | Systemzeit | Bestimmt die Tagesgrenzen der Statistik |
+
+## Lokale Entwicklung
+
+Voraussetzung ist Node 26.
+
+```sh
+npm install
+DATA_DIR=./data npm run dev   # Server auf Port 3001, Setup-Token im Log
+npm run dev:web               # Oberfläche auf Port 5173
+npm test
+npm run typecheck
+```
+
+Die Tests erzeugen ihre Testzertifikate zur Laufzeit und brauchen dafür `openssl` im `PATH`.

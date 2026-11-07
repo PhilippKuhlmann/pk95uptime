@@ -1,0 +1,41 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      PUBLIC_URL: https://${DOMAIN:?DOMAIN fehlt in .env}
+      # Caddy is the only way in, and it sets X-Forwarded-For itself.
+      TRUST_PROXY: "1"
+      RETENTION_DAYS: ${RETENTION_DAYS:-30}
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      - uptime_data:/data
+    # Only what ping needs. No port is published: traffic comes in through Caddy.
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_RAW
+    expose:
+      - "3001"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN fehlt in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  uptime_data:
+  caddy_data:
+  caddy_config:

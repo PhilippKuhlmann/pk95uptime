@@ -1,0 +1,151 @@
+# Uptime: Spezifikation
+
+Selbst gehostetes Monitoring für einen öffentlichen VPS. Oberfläche und Benachrichtigungen auf Deutsch, Code und Kommentare auf Englisch.
+
+Der Vertrag zwischen Server und Oberfläche steht in `shared/api.ts`. Bei einem Widerspruch gilt diese Datei; Änderungen daran müssen beide Seiten nachziehen.
+
+## Stack
+
+- Node 26, TypeScript läuft direkt per Type Stripping (`node server/index.ts`), also nur löschbare Syntax (keine `enum`, keine Parameter Properties). Importe mit `.ts`-Endung.
+- `node:sqlite` (keine nativen Abhängigkeiten), Hono mit `@hono/node-server`, Zod, Nodemailer.
+- Oberfläche: Vite, React, TypeScript, `motion`. CSS als eigene Dateien mit Tokens, kein UI-Framework.
+- Tests: `node --test`.
+- Layout: `server/`, `web/`, `shared/`, `docs/`. Eine `package.json` im Wurzelverzeichnis. Build landet in `dist/web`.
+
+## Konfiguration (Umgebungsvariablen)
+
+`PORT` (3001), `HOST` (0.0.0.0), `DATA_DIR` (./data), `PUBLIC_URL` (für Push-URLs und Cookie-`Secure`; `https://…` setzt `Secure`), `TRUST_PROXY` (`1` wertet `X-Forwarded-For` aus, sonst nie), `RETENTION_DAYS` (30, Rohdaten), `TZ` (bestimmt Tagesgrenzen).
+
+## Datenhaltung
+
+SQLite im WAL-Modus unter `DATA_DIR`, Datei mit Rechten 600. Migrationen über `PRAGMA user_version`. Zeiten sind Epoch-Millisekunden.
+
+- `monitors`: Einstellungen, Konfiguration als JSON, Laufzeitstatus (`status`, `status_since`, `consecutive_failures`, `last_*`, `cert_expires_at`, `last_cert_alert_days`), `push_token`.
+- `heartbeats` (Index `monitor_id, at`): Rohdaten, älter als `RETENTION_DAYS` wird stündlich gelöscht.
+- `daily_stats` (PK `monitor_id, day`): `up_checks`, `down_checks`, `latency_sum`, `latency_count`. Wird bei jedem Check per Upsert fortgeschrieben, bleibt 400 Tage und speist Uptime über 30 und 90 Tage sowie die Statusseite.
+- `incidents`: Abgeschlossene Vorfälle bleiben 400 Tage ab ihrem Ende und werden dann stündlich gelöscht. Ein offener Vorfall bleibt immer.
+- `channels`, `monitor_channels`, `users`, `sessions`, `settings`.
+- Uptime = (up + warn) / (up + warn + down), auf zwei Stellen abgerundet: 100 erscheint nur, wenn nichts fehlgeschlagen ist. Fehlversuche innerhalb des Retry-Budgets (`pending`) zählen nicht.
+
+## Checks
+
+Jeder Checker ist `(config, timeoutMs) => Promise<CheckResult>` und wirft nie.
+
+- **http**: `node:http`/`node:https` statt `fetch`, damit das Zertifikat lesbar ist (`socket.getPeerCertificate()`). Kein Keep-Alive. Redirects manuell, höchstens 5. Body höchstens 2 MB lesen. Akzeptierte Codes aus `acceptedStatus`. Stichwortsuche nur bei GET. Ablauf ≤ `certWarnDays` ergibt `warn`. Ungültiges Zertifikat ergibt `down`, außer bei `ignoreTlsErrors`.
+- **tcp**: Verbindung aufbauen, Latenz messen, schließen.
+- **ping**: `execFile` ohne Shell, `-c 1`, Timeout passend zur Plattform (Linux: Sekunden, macOS: Millisekunden). Host per Regex prüfen, darf nicht mit `-` beginnen. Latenz aus `time=`.
+- **dns**: `dns.promises.Resolver`, optional eigener Resolver. Wert vergleichen, falls `expected` gesetzt.
+- **certificate**: TLS-Handshake mit SNI, `rejectUnauthorized: false`, Ablaufdatum lesen. Abgelaufen oder ungültig für den Host oder nicht vertrauenswürdig ergibt `down`, mit klarer Meldung. Ablauf ≤ `warnDays` ergibt `warn`.
+- **push**: Kein aktiver Check. `GET|POST /api/push/:token` mit optional `status=up|down`, `msg` (gekürzt auf 200 Zeichen), `ping`. Der Scheduler setzt `down`, wenn seit dem letzten Signal mehr als Intervall + `graceSeconds` vergangen ist. **Nach einem Serverstart** läuft die Frist erst ab Startzeitpunkt, sonst gäbe es nach jedem Neustart Fehlalarme. Token: 32 Zufallsbytes.
+
+Meldungen in `message` sind deutsch und konkret („Statuscode 503, erwartet 200-299“, „Zeitüberschreitung nach 10 s“). Eingaben, die in Meldungen landen, werden gekürzt.
+
+## Zustandslogik
+
+Reine, testbare Funktion `nextState(current, result) → { state, events }`:
+
+- Fehlschlag innerhalb des Budgets: Heartbeat `pending`, Status bleibt, `retrying` steigt, nächster Versuch nach `retryIntervalSeconds`.
+- Fehlschläge > `retries`: `down`, Incident öffnen, Alarm.
+- `down` → `up`/`warn`: Incident schließen, Erholungsmeldung mit Ausfalldauer.
+- `pending` → `up`: **kein** Alarm. `pending` → `down`: Alarm.
+- `up` → `warn`: Alarm (läuft ab). `warn` → `up`: Alarm (erneuert), aber nur, wenn das Ablaufdatum wirklich später liegt als zuvor. Sonst endet die Warnung still, etwa weil `warnDays` gesenkt wurde oder das Ziel kein Zertifikat mehr hat.
+- Zusätzlicher Zertifikatsalarm beim Unterschreiten jeder Schwelle aus `warnDays, 14, 7, 3, 1` (nur Schwellen ≤ `warnDays`), jede nur einmal; Zurücksetzen, wenn das Ablaufdatum weiter in die Zukunft rückt.
+- Pausieren: Check läuft nicht mehr, offener Incident wird geschlossen, keine Alarme. Fortsetzen: `pending`.
+- Bearbeiten: Der Zertifikatszustand wird nur zurückgesetzt, wenn sich das Ziel des Zertifikats ändert (Host und Port, bei `http` aus der URL) oder der Typ. Ändert sich der Typ, zählt der Monitor als neu: `pending`, Frist und Signal von vorn, offener Incident wird still geschlossen, kein Alarm. Pausierte Monitore bleiben pausiert.
+
+## Scheduler
+
+Ein Timer pro Monitor, startet mit Zufallsversatz, damit nicht alle gleichzeitig feuern. Höchstens 20 Checks gleichzeitig, kein überlappender Check desselben Monitors. Ein Fehler in einem Monitor darf den Scheduler nie anhalten. Geänderte Einstellungen gelten sofort, gelöschte Monitore stoppen sofort, auch mitten in einem laufenden Check (Ergebnis verwerfen). Sauberes Herunterfahren bei SIGTERM und SIGINT: Timer stoppen, laufende Checks kurz abwarten, DB schließen.
+
+## Benachrichtigungen
+
+Ein Alarm geht an alle aktivierten Kanäle des Monitors. Zustellung läuft asynchron, darf den Check nicht blockieren, bis zu 3 Versuche mit Backoff. **Fehler werden nie verschluckt:** `lastError`, `lastErrorAt`, `lastSuccessAt` am Kanal setzen, damit die Oberfläche sie zeigt.
+
+- **telegram**: `sendMessage`, `parse_mode: HTML`, Inhalte escapen.
+- **discord**: Webhook, nur `https://discord.com/api/webhooks/…` oder `discordapp.com`, `allowed_mentions: { parse: [] }`.
+- **slack**: Webhook, nur `https://hooks.slack.com/…`. Steuerzeichen `<>&` escapen.
+- **email**: Nodemailer. Zeilenumbrüche in Betreff und Headern entfernen. `secure: false` heißt `requireTLS: true`.
+
+Geheimnisse (`botToken`, `webhookUrl`, `password`) tauchen nie in GET-Antworten, Logs oder `lastError` auf. Fehlertexte vor dem Speichern bereinigen. Netzwerk- und Mailfehler stehen als kurzer deutscher Text in `lastError` („Telegram nicht erreichbar: Verbindung abgelehnt“), die rohe Meldung wird nicht übernommen.
+
+Beispieltexte: „🔴 Website ist ausgefallen: Statuscode 503“, „🟢 Website ist wieder erreichbar, Ausfalldauer 12 Min.“, „🟠 Zertifikat von example.com läuft in 14 Tagen ab“.
+
+## HTTP-API
+
+Öffentlich:
+
+- `GET /api/health`: `{ ok, schedulerRunning }`
+- `GET /api/public/status`: `PublicStatusResponse`, 30 s Cache im Server, `Cache-Control: public, max-age=30`. Nur Felder aus dem Typ. Deaktiviert: `{ enabled: false }`.
+- `GET|POST /api/push/:token`
+- `GET /api/auth/state`, `POST /api/auth/setup`, `POST /api/auth/login`
+
+Mit Sitzung:
+
+- `POST /api/auth/logout`, `POST /api/auth/password`
+- `GET|POST /api/monitors`, `GET|PUT|DELETE /api/monitors/:id`
+- `POST /api/monitors/test` (Route vor `:id` registrieren)
+- `POST /api/monitors/:id/pause`, `/resume`, `/check-now`
+- `GET /api/monitors/:id/history?range=1h|24h|7d|30d`: `HistoryPoint[]`
+- `GET /api/monitors/:id/incidents?limit=50`: `Incident[]`
+- `GET|POST /api/channels`, `PUT|DELETE /api/channels/:id`, `POST /api/channels/:id/test`
+- `GET|PUT /api/status-page`
+- `GET /api/events`: SSE
+
+Validierung mit Zod. Fehler als `ApiError` mit deutschen Texten, `fields` für Formularfehler. Unbekannte Felder verwerfen.
+
+## Sicherheit
+
+Der Server steht öffentlich im Internet.
+
+- **Ersteinrichtung:** Ohne Admin erzeugt der Server beim Start einen Einmal-Token und schreibt ihn ins Log. `POST /api/auth/setup` verlangt ihn (Vergleich in konstanter Zeit), damit niemand eine frische Instanz übernehmen kann. Nach der Einrichtung ist die Route dauerhaft gesperrt.
+- **Passwörter:** `crypto.scrypt` mit Salt, asynchron, Mindestlänge 10. Vergleich in konstanter Zeit, auch bei unbekanntem Benutzer (Dummy-Hash), damit Benutzernamen nicht erratbar sind.
+- **Sitzungen:** Cookie `uptime_session`, 32 Zufallsbytes, in der DB nur als SHA-256. `HttpOnly`, `SameSite=Strict`, `Secure` bei HTTPS, `Path=/`, 30 Tage gleitend. Passwortwechsel beendet alle anderen Sitzungen.
+- **Rate-Limit:** Login, Setup und Passwortwechsel: 5 Fehlversuche je IP in 15 Min., IPv6 gebündelt je /64-Netz. Es gibt bewusst keine globale Obergrenze für Fehlversuche: Wer genug Adressen hat, könnte sie füllen und damit auch die richtige Anmeldung aussperren. Push: 60 Anfragen je Token pro Minute. Speicher begrenzen.
+- **CPU-Schutz:** Jeder `scrypt`-Lauf für eine Anfrage geht durch ein Semaphor: höchstens 2 gleichzeitig, höchstens 16 in einer FIFO-Warteschlange. Ist sie voll, verdrängt beim Login eine Anfrage aus einem Netz (IPv4 /16, IPv6 /32), das länger nicht bedient wurde, die wartende Anfrage aus dem zuletzt bedienten Netz. Wer gerade flutet, wird ständig bedient und verliert deshalb seinen Platz an jeden, der es nicht wurde: Eine richtige Anmeldung aus einem anderen Netz kommt durch, sobald ein Platz frei ist. Ohne Platz antwortet der Server sofort mit 429 und `Retry-After`, ohne dass das einen Fehlversuch kostet. Speicher und CPU bleiben begrenzt (Warteschlange und Netzliste haben feste Obergrenzen). Grenzen: Bringt ein Angreifer so schnell immer neue, noch nie bediente Netze, wie der Server arbeitet, oder sitzt er im selben Netz wie der Admin, hängt die Chance wieder vom Anteil am Verkehr ab. Bestehende Sitzungen sind davon nicht betroffen. Die Zahl der Rateversuche ist nur noch durch diese Rechenleistung und die Zahl der Adressen des Angreifers begrenzt, deshalb die Mindestlänge des Passworts.
+- **CSRF:** Mutierende `/api`-Routen außer Push verlangen `Content-Type: application/json` und, falls `Origin` vorhanden, dass er zu `PUBLIC_URL` oder zum `Host` passt.
+- **Header:** CSP (`default-src 'self'`, `style-src 'self' 'unsafe-inline'`, falls Motion es braucht; kein `unsafe-eval`), `X-Content-Type-Options`, `Referrer-Policy: same-origin`, `frame-ancestors 'none'`.
+- **Statusseite:** Nur explizit freigegebene Monitore, nur die Felder aus `PublicStatusResponse`. Keine internen IDs. Das ist in einem Test abzusichern.
+- **Monitore** zeigen absichtlich auf beliebige Ziele, das ist nur mit Admin-Sitzung möglich. Ping nie über eine Shell.
+- **Live-Stream:** Abmelden und Passwortwechsel beenden offene SSE-Verbindungen der betroffenen Sitzungen sofort, nicht erst beim nächsten Keepalive.
+- Body-Limit 256 KB. Nichts Sensibles in Logs. Eine fehlgeschlagene Anmeldung wird mit der Adresse protokolliert, die für das Rate-Limit zählt, nie mit Benutzername oder Passwort.
+
+## Oberfläche
+
+Sprache Deutsch. Lies vor der Arbeit den Skill `apple-design` und vor dem Diagramm den Skill `dataviz`.
+
+Routen (History API): `/` Monitore, `/monitors/:id`, `/channels` („Mitteilungen“), `/status-page` („Statusseite“), `/settings` („Konto“), `/status` öffentliche Seite ohne Login. Dazu Anmeldung und Ersteinrichtung.
+
+**Grundsätze**
+
+- Systemschrift. `rem`/`em` für Größen. Tracking je nach Größe: große Titel `-0.02em`, enger Zeilenabstand; Fließtext normal.
+- Semantische Tokens in `:root`, Hell und Dunkel folgen dem System. Akzent Blau, Status Grün/Orange/Rot; in Text die dunkleren, kontrastreichen Varianten. **Status nie nur über Farbe:** immer Symbol oder Text dazu.
+- Materialien: Sidebar und Leisten mit `backdrop-filter` über scrollendem Inhalt, Übergang am Rand statt harter Linie. Nie heller Glas-Layer auf hellem Glas.
+- Bewegung: Federn aus `motion`. Standard kritisch gedämpft (`bounce: 0`, 0.3 bis 0.4 s). Bounce nur nach einer Wischgeste. Nur `transform` und `opacity` animieren. Keine Eingabesperre während Übergängen.
+- Rückmeldung beim Drücken: `:active` mit `scale(0.97)`, sofort.
+- Eingabehilfen: `prefers-reduced-motion` (Überblenden statt Bewegung), `prefers-reduced-transparency` (massive Flächen), `prefers-contrast: more`. Sichtbarer Fokus, volle Tastaturbedienung, ARIA-Rollen, Live-Region für Statuswechsel.
+
+**Monitore**
+
+- Desktop: Split View. Sidebar mit Gesamtzustand („Alles in Betrieb“ / „2 Ausfälle“), Suche, Liste mit Statussymbol, Name, Sparkline. Ausfälle stehen oben. Rechts die Details.
+- Mobil: Navigationsstapel, untere Tab-Leiste in Glas. Detail schiebt von rechts rein, geht auf demselben Weg zurück.
+- Details: großer Titel, Statuskapsel mit Dauer („Seit 3 Tagen in Betrieb“), Kennzahlen (Antwortzeit, Uptime 24 h / 7 T / 30 T / 90 T, bei Bedarf Zertifikat), Antwortzeit-Diagramm mit Segmented Control, dessen Pille per Feder gleitet, Vorfallliste. Aktionen: Bearbeiten, Pausieren, Jetzt prüfen, Löschen.
+- Bei Push: Heartbeat-URL mit Kopieren und `curl`-Beispiel.
+- Neuer Monitor und Bearbeiten als Sheet: mobil von unten mit Griff, 1:1-Ziehen, Rubberband, Geschwindigkeitsübergabe, Momentum-Projektion beim Schließen (Formeln im Skill). Desktop als Dialog, vom auslösenden Knopf ausgehend, mit Scrim.
+- Formular: Typ wählen, nur die relevanten Felder zeigen, gängige Werte vorbelegen, Erweitertes eingeklappt. Fehler direkt am Feld. „Testen“ zeigt das Ergebnis inline.
+- Löschen fragt nach, weil der Verlauf verloren geht. Pausieren nicht.
+
+**Mitteilungen**: Kanäle als gruppierte Liste, mit Zustand („Zuletzt zugestellt vor 2 Std.“ oder sichtbarer Fehlertext), Testknopf, Formular je Typ mit kurzer Anleitung. Gesetzte Geheimnisse als „Gespeichert“ mit Ersetzen.
+
+**Statusseite (Verwaltung)**: Ein/Aus, Titel, Beschreibung, Monitore auswählen, mit öffentlichem Namen und Gruppe, sortieren. Hinweis, dass der öffentliche Name das Ziel nicht verraten sollte. Link zur Seite.
+
+**Öffentliche Statusseite** (`/status`): zentriert, ruhig. Großer Gesamtzustand, Gruppen, je Dienst 90 Tagesbalken mit Tooltip (auch per Tastatur und Tippen), Uptime-Prozent, darunter jüngste Vorfälle. Lädt alle 60 s neu. Bei `enabled: false` freundlicher Hinweis. Eigener kleiner Code-Pfad (`React.lazy`), lädt nicht den Admin-Code.
+
+**Zustände**: Lade-Skelette statt Spinner, Leerzustand mit klarer nächster Aktion, Fehler mit Erneut-Versuch. Bei getrennter SSE-Verbindung ein dezenter Hinweis „Verbindung unterbrochen, Daten evtl. veraltet“ und automatischer Neuaufbau mit anschließendem Nachladen. Zeiten als deutsche Relativangaben, per Tooltip absolut.
+
+**Bewusst nicht in Version 1**: mehrere Benutzer, mehrere Statusseiten, Wartungsfenster, Tags, Fremd-Importe.
+
+## Auslieferung
+
+`Dockerfile` (mehrstufig, Node 26 slim, `iputils-ping`, läuft als Nicht-root, `HEALTHCHECK` auf `/api/health`), `docker-compose.yml` (App plus Caddy für automatisches HTTPS, benanntes Volume, `cap_add: NET_RAW`, nur Caddy veröffentlicht Ports), `Caddyfile` mit `{$DOMAIN}`, `.env.example`, `.dockerignore`.
+
+`README.md` auf Deutsch: Installation auf dem VPS Schritt für Schritt, DNS, Setup-Token aus dem Log, Update, Backup der Daten, Ping-Rechte, Hinweis auf eine externe Überwachung des Monitors selbst, da er seinen eigenen Ausfall nicht melden kann.

@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "uptime",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["DATA_DIR=./data", "node", "server/index.ts"],
+      "port": 3001
+    }
+  ]
+}

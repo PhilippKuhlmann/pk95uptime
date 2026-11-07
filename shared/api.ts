@@ -1,0 +1,264 @@
+// Shared API contract between server/ and web/. Types only: no runtime code,
+// so both sides can import it with `import type`.
+
+export type MonitorType = 'http' | 'tcp' | 'ping' | 'dns' | 'push' | 'certificate';
+
+/**
+ * up       check passed
+ * warn     reachable, but a certificate expires soon
+ * down     failed after all retries
+ * pending  no conclusive result yet (new monitor, or first check still retrying)
+ * paused   checks are switched off by the user
+ */
+export type MonitorStatus = 'up' | 'warn' | 'down' | 'pending' | 'paused';
+
+export type HttpConfig = {
+  type: 'http';
+  url: string;
+  method: 'GET' | 'HEAD';
+  /** Comma separated codes and ranges, e.g. "200-299,301". */
+  acceptedStatus: string;
+  keyword?: string;
+  /** Fail when the keyword IS present. */
+  keywordInverted?: boolean;
+  followRedirects: boolean;
+  /** Accept invalid certificates. The expiry date is still read and reported. */
+  ignoreTlsErrors: boolean;
+  /** Status becomes "warn" at or below this many days. 0 disables the warning. */
+  certWarnDays: number;
+};
+export type TcpConfig = { type: 'tcp'; host: string; port: number };
+export type PingConfig = { type: 'ping'; host: string };
+export type DnsRecordType = 'A' | 'AAAA' | 'CNAME' | 'MX' | 'TXT' | 'NS';
+export type DnsConfig = {
+  type: 'dns';
+  host: string;
+  recordType: DnsRecordType;
+  /** When set, one returned record must equal this value (case-insensitive). */
+  expected?: string;
+  /** IP of a resolver to ask instead of the system resolver. */
+  resolver?: string;
+};
+export type PushConfig = {
+  type: 'push';
+  /** Extra seconds allowed after the interval before the monitor counts as down. */
+  graceSeconds: number;
+};
+export type CertificateConfig = {
+  type: 'certificate';
+  host: string;
+  port: number;
+  warnDays: number;
+};
+export type MonitorConfig =
+  | HttpConfig
+  | TcpConfig
+  | PingConfig
+  | DnsConfig
+  | PushConfig
+  | CertificateConfig;
+
+/** Body of POST /api/monitors and PUT /api/monitors/:id. */
+export type MonitorInput = {
+  name: string;
+  /** 20 to 86400 */
+  intervalSeconds: number;
+  /** 1 to 60 */
+  timeoutSeconds: number;
+  /** Extra attempts before declaring down, 0 to 10 */
+  retries: number;
+  /** 5 to 3600 */
+  retryIntervalSeconds: number;
+  config: MonitorConfig;
+  channelIds: string[];
+};
+
+/** Row in the monitor list. Also the payload of the SSE "monitor" event. */
+export type MonitorSummary = {
+  id: string;
+  name: string;
+  type: MonitorType;
+  /** Human readable target, e.g. the URL or host:port. Never exposed publicly. */
+  target: string;
+  status: MonitorStatus;
+  /** Epoch ms when the current status began. */
+  statusSince: number;
+  /** Failed attempts in a row while still inside the retry budget. 0 when healthy. */
+  retrying: number;
+  lastCheckAt: number | null;
+  lastLatencyMs: number | null;
+  lastMessage: string | null;
+  certExpiresAt: number | null;
+  /** Percent 0-100, null when there is no data for the period. */
+  uptime24h: number | null;
+  /** Up to 40 latest latencies, oldest first; null marks a failed check. */
+  sparkline: (number | null)[];
+};
+
+export type MonitorDetail = MonitorSummary & {
+  intervalSeconds: number;
+  timeoutSeconds: number;
+  retries: number;
+  retryIntervalSeconds: number;
+  config: MonitorConfig;
+  channelIds: string[];
+  /** Only for type "push": absolute URL to call from a cronjob. */
+  pushUrl: string | null;
+  uptime7d: number | null;
+  uptime30d: number | null;
+  uptime90d: number | null;
+  avgLatency24hMs: number | null;
+  createdAt: number;
+};
+
+export type HistoryRange = '1h' | '24h' | '7d' | '30d';
+
+/** One downsampled bucket. At most 300 per response, ordered oldest first. */
+export type HistoryPoint = {
+  at: number;
+  avgMs: number | null;
+  minMs: number | null;
+  maxMs: number | null;
+  up: number;
+  down: number;
+};
+
+export type Incident = {
+  id: string;
+  monitorId: string;
+  startedAt: number;
+  resolvedAt: number | null;
+  cause: string;
+};
+
+export type CheckResult = {
+  status: 'up' | 'warn' | 'down';
+  latencyMs: number | null;
+  message: string;
+  certExpiresAt: number | null;
+};
+
+/** Body of POST /api/monitors/test. Runs once and saves nothing. */
+export type MonitorTestInput = { timeoutSeconds: number; config: MonitorConfig };
+
+// ── Notification channels ────────────────────────────────────────────────
+
+export type ChannelType = 'telegram' | 'discord' | 'slack' | 'email';
+
+/**
+ * Input shapes. Secret fields (botToken, webhookUrl, password) are write-only:
+ * GET responses leave them out and list them in `secretsSet` instead. On PUT, an
+ * absent or empty secret keeps the stored value.
+ */
+export type ChannelConfig =
+  | { type: 'telegram'; botToken?: string; chatId: string }
+  | { type: 'discord'; webhookUrl?: string }
+  | { type: 'slack'; webhookUrl?: string }
+  | {
+      type: 'email';
+      host: string;
+      port: number;
+      /** true = implicit TLS (465), false = STARTTLS required. */
+      secure: boolean;
+      username?: string;
+      password?: string;
+      from: string;
+      to: string;
+    };
+
+export type ChannelInput = {
+  name: string;
+  enabled: boolean;
+  /** Pre-select this channel for newly created monitors. */
+  defaultForNewMonitors: boolean;
+  config: ChannelConfig;
+};
+
+export type Channel = ChannelInput & {
+  id: string;
+  secretsSet: string[];
+  lastSuccessAt: number | null;
+  lastErrorAt: number | null;
+  lastError: string | null;
+};
+
+// ── Status page ──────────────────────────────────────────────────────────
+
+export type StatusPageMonitorConfig = {
+  monitorId: string;
+  /** Name shown publicly. Must not need to reveal the real target. */
+  publicName: string;
+  group: string;
+};
+
+export type StatusPageConfig = {
+  enabled: boolean;
+  title: string;
+  description: string;
+  /** Order in this array is the display order. */
+  monitors: StatusPageMonitorConfig[];
+};
+
+export type PublicStatus = 'operational' | 'degraded' | 'outage' | 'paused' | 'unknown';
+
+export type PublicDay = {
+  /** YYYY-MM-DD */
+  day: string;
+  /** Percent 0-100, null when no checks ran that day. */
+  uptime: number | null;
+};
+
+export type PublicMonitor = {
+  /** Opaque per-entry id, not the internal monitor id. */
+  key: string;
+  name: string;
+  status: PublicStatus;
+  uptime90d: number | null;
+  /** Exactly 90 entries, oldest first. */
+  days: PublicDay[];
+};
+
+/**
+ * GET /api/public/status. This object is the entire public surface: it must never
+ * contain URLs, hosts, ports, error messages, latencies or internal ids.
+ */
+export type PublicStatusResponse =
+  | { enabled: false }
+  | {
+      enabled: true;
+      title: string;
+      description: string;
+      overall: PublicStatus;
+      updatedAt: number;
+      groups: { name: string; monitors: PublicMonitor[] }[];
+      incidents: {
+        monitorName: string;
+        startedAt: number;
+        resolvedAt: number | null;
+      }[];
+    };
+
+// ── Auth ─────────────────────────────────────────────────────────────────
+
+export type AuthState = {
+  /** No admin exists yet. The setup token is printed to the server log on boot. */
+  setupRequired: boolean;
+  authenticated: boolean;
+  username: string | null;
+};
+export type SetupInput = { setupToken: string; username: string; password: string };
+export type LoginInput = { username: string; password: string };
+export type PasswordChangeInput = { currentPassword: string; newPassword: string };
+
+// ── Errors and live events ───────────────────────────────────────────────
+
+/** Every non-2xx JSON response has this shape. `fields` maps input paths to German messages. */
+export type ApiError = { error: string; fields?: Record<string, string> };
+
+/**
+ * GET /api/events is a Server-Sent Events stream with these named events:
+ *   "monitor"  data: MonitorSummary   created or changed
+ *   "deleted"  data: { id: string }   removed
+ *   "ping"     data: {}               keepalive every 25 s
+ */
+export type DeletedEvent = { id: string };
