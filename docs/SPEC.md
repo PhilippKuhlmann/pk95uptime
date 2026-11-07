@@ -148,4 +148,6 @@ Routen (History API): `/` Monitore, `/monitors/:id`, `/channels` („Mitteilunge
 
 `Dockerfile` (mehrstufig, Node 26 slim, `iputils-ping`, läuft als Nicht-root, `HEALTHCHECK` auf `/api/health`), `docker-compose.yml` (App plus Caddy für automatisches HTTPS, benanntes Volume, `cap_add: NET_RAW`, nur Caddy veröffentlicht Ports), `Caddyfile` mit `{$DOMAIN}`, `.env.example`, `.dockerignore`.
 
+Ohne Docker, hinter einem vorhandenen Reverse Proxy: `deploy/deploy.sh` überträgt den aktuellen Commit per SSH, `deploy/remote-install.sh` baut auf dem Server, tauscht die Version und stellt bei fehlgeschlagener Gesundheitsprüfung die vorige wieder her. Dazu `deploy/uptime.service` (gehärteter systemd-Dienst, Ping über ICMP-Datagramm-Sockets) und `deploy/uptime.env.example`. Node liegt getrennt in `/opt/uptime-node`.
+
 `README.md` auf Deutsch: Installation auf dem VPS Schritt für Schritt, DNS, Setup-Token aus dem Log, Update, Backup der Daten, Ping-Rechte, Hinweis auf eine externe Überwachung des Monitors selbst, da er seinen eigenen Ausfall nicht melden kann.

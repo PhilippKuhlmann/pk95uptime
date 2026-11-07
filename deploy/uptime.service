@@ -1,0 +1,34 @@
+[Unit]
+Description=Uptime-Monitoring
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=uptime
+Group=uptime
+WorkingDirectory=/opt/uptime
+ExecStart=/opt/uptime-node/bin/node server/index.ts
+Environment=NODE_ENV=production
+Environment=DATA_DIR=/var/lib/uptime
+EnvironmentFile=/etc/uptime.env
+StateDirectory=uptime
+StateDirectoryMode=0700
+UMask=0077
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+MemoryMax=512M
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

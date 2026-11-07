@@ -39,6 +39,49 @@ Bei jedem Neustart ohne Administrator entsteht ein neuer Token.
 
 **5. Einrichten.** Öffne `https://deine-domain`, gib den Token ein und lege Benutzername und Passwort an (mindestens 10 Zeichen). Danach ist die Einrichtung dauerhaft gesperrt.
 
+## Installation ohne Docker
+
+Für einen Server, auf dem schon ein Reverse Proxy läuft, zum Beispiel Caddy oder ein Proxy-Panel, und auf dem deshalb Port 80 und 443 belegt sind. Uptime läuft dann als systemd-Dienst und lauscht nur auf `127.0.0.1:3001`. Node 26 kommt in einen eigenen Ordner, andere Anwendungen auf dem Server behalten ihre Version. Der Server braucht keinen Zugang zu GitHub, denn der aktuelle Commit wird von deinem Rechner per SSH übertragen.
+
+Voraussetzungen: SSH-Zugang als root, Debian oder Ubuntu mit systemd, ein freier Port 3001.
+
+**1. Installieren.** Führe das auf deinem Rechner im Projektordner aus:
+
+```sh
+deploy/deploy.sh root@server --url https://status.example.com
+```
+
+**2. Im Proxy eintragen.** Lege einen Reverse-Proxy-Host für deine Domain an, Ziel `http://127.0.0.1:3001`. Der Zugriff muss öffentlich bleiben, sonst sind Statusseite und Heartbeat-URLs nicht erreichbar. Filter gegen „häufige Angriffe“ können Heartbeat-Meldungen treffen, lass sie im Zweifel aus.
+
+**3. Einrichten.** Hol den Setup-Token und öffne die Domain:
+
+```sh
+ssh root@server 'journalctl -u uptime -o cat | grep Setup-Token | tail -1'
+```
+
+**Update:** Committe deine Änderungen und führe das Skript ohne `--url` aus. Antwortet die neue Version nicht, stellt es die vorige wieder her. Mit `--dry-run` baut es nur auf dem Server und zeigt Änderungen an der Dienstdatei, ohne etwas zu ändern.
+
+```sh
+deploy/deploy.sh root@server
+```
+
+**Betrieb:**
+
+| Was | Wo |
+|---|---|
+| Einstellungen | `/etc/uptime.env`, danach `systemctl restart uptime` |
+| Daten | `/var/lib/uptime` |
+| Programm | `/opt/uptime`, die vorige Version in `/opt/uptime.prev` |
+| Log | `journalctl -u uptime -f` |
+
+**Backup:** Stoppe den Dienst und kopiere `/var/lib/uptime`. Auch dieses Backup enthält die Zugangsdaten deiner Benachrichtigungskanäle im Klartext.
+
+```sh
+ssh root@server 'systemctl stop uptime && tar czf /root/uptime-$(date +%F).tar.gz -C /var/lib/uptime . ; systemctl start uptime'
+```
+
+**Der Proxy muss `X-Forwarded-For` selbst setzen,** sonst könnten Angreifer das Login-Limit mit erfundenen Adressen umgehen. Caddy tut das. Läuft der Dienst ohne Proxy, entferne `TRUST_PROXY` aus `/etc/uptime.env`.
+
 ## Update
 
 ```sh
