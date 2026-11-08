@@ -1,4 +1,4 @@
-# Uptime
+# PK95 Uptime
 
 Selbst gehostetes Monitoring für Websites, Server und Cronjobs: HTTP, TCP, Ping, DNS, Zertifikate und Push. Mit Benachrichtigungen über Telegram, Discord, Slack und E-Mail sowie einer öffentlichen Statusseite.
 
@@ -41,7 +41,7 @@ Bei jedem Neustart ohne Administrator entsteht ein neuer Token.
 
 ## Installation ohne Docker
 
-Für einen Server, auf dem schon ein Reverse Proxy läuft, zum Beispiel Caddy oder ein Proxy-Panel, und auf dem deshalb Port 80 und 443 belegt sind. Uptime läuft dann als systemd-Dienst und lauscht nur auf `127.0.0.1:3001`. Node 26 kommt in einen eigenen Ordner, andere Anwendungen auf dem Server behalten ihre Version. Der Server braucht keinen Zugang zu GitHub, denn der aktuelle Commit wird von deinem Rechner per SSH übertragen.
+Für einen Server, auf dem schon ein Reverse Proxy läuft, zum Beispiel Caddy oder ein Proxy-Panel, und auf dem deshalb Port 80 und 443 belegt sind. PK95 Uptime läuft dann als systemd-Dienst und lauscht nur auf `127.0.0.1:3001`. Node 26 kommt in einen eigenen Ordner, andere Anwendungen auf dem Server behalten ihre Version. Der Server braucht keinen Zugang zu GitHub, denn der aktuelle Commit wird von deinem Rechner per SSH übertragen.
 
 Voraussetzungen: SSH-Zugang als root, Debian oder Ubuntu mit systemd, ein freier Port 3001.
 
@@ -129,7 +129,7 @@ Steht am Ende der Zeile dein IPv6-Netz (zum Beispiel `2001:db8:1:2::/64`), ist a
 
 ## Überwache den Monitor von außen
 
-Uptime kann seinen eigenen Ausfall nicht melden. Fällt der Server aus, bleibt jede Benachrichtigung aus, und die Stille sieht genauso aus wie ein Zustand ohne Störungen. Richte deshalb bei einem externen Dienst eine Überwachung von `https://deine-domain/api/health` ein. Die Route antwortet ohne Anmeldung mit `{ "ok": true, "schedulerRunning": true }` und mit Status 503, wenn etwas nicht stimmt.
+PK95 Uptime kann seinen eigenen Ausfall nicht melden. Fällt der Server aus, bleibt jede Benachrichtigung aus, und die Stille sieht genauso aus wie ein Zustand ohne Störungen. Richte deshalb bei einem externen Dienst eine Überwachung von `https://deine-domain/api/health` ein. Die Route antwortet ohne Anmeldung mit `{ "ok": true, "schedulerRunning": true }` und mit Status 503, wenn etwas nicht stimmt.
 
 ## Push-Monitore
 

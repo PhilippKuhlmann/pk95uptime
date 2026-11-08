@@ -1,4 +1,4 @@
-# Uptime: Spezifikation
+# PK95 Uptime: Spezifikation
 
 Selbst gehostetes Monitoring für einen öffentlichen VPS. Oberfläche und Benachrichtigungen auf Deutsch, Code und Kommentare auf Englisch.
 

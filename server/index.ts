@@ -25,7 +25,7 @@ function main(): void {
   runtime.start();
 
   const server = serve({ fetch: runtime.app.fetch, port: config.port, hostname: config.host }, (info) => {
-    log.info(`Uptime läuft auf http://${info.address}:${info.port}`);
+    log.info(`PK95 Uptime läuft auf http://${info.address}:${info.port}`);
   }) as Server;
 
   server.on('error', (err) => {

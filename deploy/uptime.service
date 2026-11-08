@@ -1,5 +1,5 @@
 [Unit]
-Description=Uptime-Monitoring
+Description=PK95 Uptime
 After=network-online.target
 Wants=network-online.target
 

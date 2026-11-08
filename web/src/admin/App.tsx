@@ -248,6 +248,8 @@ function PhoneStack({
   );
 }
 
+export const APP_NAME = 'PK95 Uptime';
+
 const PAGE_TITLE: Partial<Record<Route['name'], string>> = {
   channels: 'Mitteilungen',
   'status-pages': 'Statusseiten',
@@ -256,17 +258,17 @@ const PAGE_TITLE: Partial<Record<Route['name'], string>> = {
   'not-found': 'Nicht gefunden',
 };
 
-/** "Mitteilungen · 4 Ausfälle · Uptime": where you are first, and any outage even in a background tab. */
+/** "Mitteilungen · 4 Ausfälle · PK95 Uptime": where you are first, and any outage even in a background tab. */
 function usePageTitle(route: Route, monitors: MonitorSummary[] | null): void {
   const down = monitors?.filter((monitor) => monitor.status === 'down').length ?? 0;
   const page = route.name === 'monitor' ? monitors?.find((monitor) => monitor.id === route.id)?.name : PAGE_TITLE[route.name];
   useEffect(() => {
-    document.title = [page, down > 0 ? outageCountText(down) : null, 'Uptime'].filter(Boolean).join(' · ');
+    document.title = [page, down > 0 ? outageCountText(down) : null, APP_NAME].filter(Boolean).join(' · ');
   }, [page, down]);
   // A login screen left on a shared display must not keep reporting the outage count.
   useEffect(
     () => () => {
-      document.title = 'Uptime';
+      document.title = APP_NAME;
     },
     [],
   );

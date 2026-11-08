@@ -47,7 +47,7 @@ export function AuthScreen({ setupRequired, onAuthenticated }: Props) {
         <div className="auth-mark" aria-hidden="true">
           <IconPulse size={30} />
         </div>
-        <h1>{setupRequired ? 'Willkommen bei Uptime' : 'Anmelden'}</h1>
+        <h1>{setupRequired ? 'Willkommen bei PK95 Uptime' : 'Anmelden'}</h1>
         <p className="auth-lead">
           {setupRequired
             ? 'Lege das Administrationskonto an. Den Einmal-Token hat der Server beim Start in sein Log geschrieben.'

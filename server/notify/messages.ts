@@ -37,6 +37,6 @@ export function alertMessage(monitor: MonitorRow, alert: Alert): OutgoingMessage
 }
 
 export function testMessage(channelName: string): OutgoingMessage {
-  const text = `🔔 Testnachricht von Uptime: Der Kanal „${clean(channelName, 100)}“ funktioniert.`;
-  return { text, subject: 'Testnachricht von Uptime' };
+  const text = `🔔 Testnachricht von PK95 Uptime: Der Kanal „${clean(channelName, 100)}“ funktioniert.`;
+  return { text, subject: 'Testnachricht von PK95 Uptime' };
 }

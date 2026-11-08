@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs or updates Uptime on a server without Docker, from this machine.
+# Installs or updates PK95 Uptime on a server without Docker, from this machine.
 # The server needs no access to GitHub: the current commit is sent over SSH.
 #
 #   deploy/deploy.sh root@server --url https://status.example.com   first installation
