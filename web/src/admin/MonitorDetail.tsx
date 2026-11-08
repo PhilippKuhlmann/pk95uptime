@@ -8,6 +8,7 @@ import { RelTime } from '../ui/RelTime.tsx';
 import { StatusSymbol, statusTone } from '../ui/StatusSymbol.tsx';
 import { api } from './api.ts';
 import { IconCheck, IconChevronLeft, IconCopy, IconPause, IconPencil, IconPlay, IconRefresh, IconTrash } from './icons.tsx';
+import { BeatsBar } from './Beats.tsx';
 import { LatencyChart } from './LatencyChart.tsx';
 import { goBackToList, linkHandler, navigate } from './router.ts';
 import { Confirm } from './Sheet.tsx';
@@ -399,6 +400,13 @@ export function MonitorDetailView({ id, onEdit }: Props) {
           <span>Löschen</span>
         </button>
       </div>
+
+      <section className="card beats-card">
+        <div className="card-head">
+          <h2>Letzte Prüfungen</h2>
+        </div>
+        <BeatsBar beats={monitor.beats} count={narrow ? 30 : 60} name={monitor.name} now={now} />
+      </section>
 
       <Group title="Uptime">
         <dl className="metrics metrics-uptime">

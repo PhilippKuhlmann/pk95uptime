@@ -35,7 +35,7 @@ function monitor(name: string, group = '', status: MonitorStatus = 'up'): Monito
     lastMessage: null,
     certExpiresAt: null,
     uptime24h: null,
-    sparkline: [],
+    beats: [],
   };
 }
 

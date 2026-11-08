@@ -19,48 +19,14 @@ import {
   type Section,
 } from '../lib/groups.ts';
 import { useIsNarrow, useReducedMotion } from '../lib/hooks.ts';
-import { thinTicks } from '../lib/ticks.ts';
 import { StatusSymbol, statusTone } from '../ui/StatusSymbol.tsx';
+import { BeatsMini } from './Beats.tsx';
 import { GroupRenameDialog, type RenameTarget } from './GroupRename.tsx';
 import { IconChevronDown, IconPencil, IconPlus, IconPulse, IconSearch } from './icons.tsx';
 import { FADE, SPRING_DEFAULT, SPRING_FAST } from './motion.ts';
 import { linkHandler, monitorPath, navigate } from './router.ts';
 import { overallState, STATUS_LABEL, useMonitors, warnText } from './store.tsx';
 import { ErrorState } from './ui.tsx';
-
-function Sparkline({ values, width = 56, height = 22 }: { values: (number | null)[]; width?: number; height?: number }) {
-  if (values.length < 2) return null;
-  const measured = values.filter((value): value is number => value !== null);
-  const max = Math.max(1, ...measured);
-  const min = Math.min(max, ...measured);
-  const span = Math.max(max - min, max * 0.25, 1);
-  const step = width / Math.max(1, values.length - 1);
-  const pad = 2;
-  const y = (value: number) => pad + (height - pad * 2 - 3) * (1 - (value - min) / span);
-
-  let path = '';
-  let penDown = false;
-  const failures: number[] = [];
-  values.forEach((value, index) => {
-    const x = index * step;
-    if (value === null) {
-      failures.push(x);
-      penDown = false;
-      return;
-    }
-    path += `${penDown ? 'L' : 'M'}${x.toFixed(1)} ${y(value).toFixed(1)}`;
-    penDown = true;
-  });
-
-  return (
-    <svg className="sparkline" width={`${width / 16}rem`} height={`${height / 16}rem`} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
-      <path d={path} className="sparkline-line" />
-      {thinTicks(failures, 4).map((x) => (
-        <rect key={x} x={x - 1} y={height - 6} width={2} height={6} rx={1} className="sparkline-failure" />
-      ))}
-    </svg>
-  );
-}
 
 function rowDetail(monitor: MonitorSummary): string {
   if (monitor.status === 'paused') return 'Pausiert';
@@ -80,7 +46,7 @@ function Row({ monitor, selected, tabStop, narrow, onFocus }: { monitor: Monitor
     <motion.li layout={reduced ? false : 'position'} transition={SPRING_DEFAULT}>
       <a
         href={path}
-        className={`monitor-row pressable${selected ? ' is-selected' : ''}`}
+        className={`monitor-row pressable${selected ? ' is-selected' : ''}${monitor.status === 'paused' ? ' is-paused' : ''}`}
         aria-current={selected ? 'page' : undefined}
         data-monitor-row={monitor.id}
         data-nav={rowKey(monitor.id)}
@@ -98,7 +64,7 @@ function Row({ monitor, selected, tabStop, narrow, onFocus }: { monitor: Monitor
             {detail}
           </span>
         </span>
-        <Sparkline values={monitor.sparkline} />
+        <BeatsMini beats={monitor.beats} />
       </a>
     </motion.li>
   );

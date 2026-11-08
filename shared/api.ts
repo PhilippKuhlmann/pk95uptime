@@ -98,8 +98,18 @@ export type MonitorSummary = {
   certExpiresAt: number | null;
   /** Percent 0-100, null when there is no data for the period. */
   uptime24h: number | null;
-  /** Up to 40 latest latencies, oldest first; null marks a failed check. */
-  sparkline: (number | null)[];
+  /** Up to 60 latest checks, oldest first. */
+  beats: Beat[];
+};
+
+/** One check as the status bars show it. */
+export type Beat = {
+  at: number;
+  /** "pending" is a failed attempt still inside the retry budget. */
+  status: 'up' | 'warn' | 'pending' | 'down';
+  latencyMs: number | null;
+  /** Why the check was not up. null when it was. */
+  message: string | null;
 };
 
 export type MonitorDetail = MonitorSummary & {

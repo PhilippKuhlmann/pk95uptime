@@ -884,7 +884,7 @@ describe('monitor API', () => {
     await waitFor(() => server.runtime.monitors.get(detail.id)?.status === 'up', 3000, 'status up');
   });
 
-  test('uptime statistics, sparkline and history', async () => {
+  test('uptime statistics, beats and history', async () => {
     const detail = await create(monitorInput(HTTP_CONFIG));
     const { monitors, scheduler, db } = server.runtime;
     scheduler.monitorStopped(detail.id);
@@ -909,7 +909,15 @@ describe('monitor API', () => {
     assert.equal(read.uptime30d, 75);
     assert.equal(read.uptime90d, 75);
     assert.equal(read.avgLatency24hMs, 20);
-    assert.deepEqual(read.sparkline.slice(-4), [10, 30, null, 20]);
+    assert.deepEqual(
+      read.beats.slice(-4).map((beat) => [beat.at, beat.status, beat.latencyMs, beat.message]),
+      [
+        [at(50 * 60_000), 'up', 10, null],
+        [at(40 * 60_000), 'up', 30, null],
+        [at(30 * 60_000), 'down', null, 'down'],
+        [at(20 * 60_000), 'up', 20, null],
+      ],
+    );
 
     const history = await admin.json<any[]>('GET', `/api/monitors/${detail.id}/history?range=1h`);
     assert.equal(history.status, 200);
@@ -1424,7 +1432,7 @@ describe('live events', () => {
     assert.ok(updates.length >= 2, 'created and checked');
     assert.equal(updates[0]?.data.name, 'Live');
     assert.equal(updates.at(-1)?.data.status, 'up');
-    assert.ok(Array.isArray(updates.at(-1)?.data.sparkline));
+    assert.equal(updates.at(-1)?.data.beats.at(-1)?.status, 'up', 'the bars move along live');
     assert.deepEqual(events.find((item) => item.event === 'deleted')?.data, { id: created.body.id });
     assert.deepEqual(events.find((item) => item.event === 'ping')?.data, {});
   });

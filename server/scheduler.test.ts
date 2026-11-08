@@ -94,7 +94,8 @@ describe('check loop', () => {
 
     const summary = rt.monitors.summary(rt.monitors.get(row.id)!, Date.now());
     assert.equal(summary.uptime24h, 100);
-    assert.deepEqual(summary.sparkline, [null, 7, 7]);
+    assert.deepEqual(summary.beats.map((beat) => beat.status), ['pending', 'up', 'up']);
+    assert.ok(summary.beats[0]?.message, 'a failed attempt keeps its reason');
     const stats = rt.db.prepare('SELECT up_checks, down_checks, latency_sum, latency_count FROM daily_stats').get();
     assert.deepEqual({ ...stats }, { up_checks: 2, down_checks: 0, latency_sum: 14, latency_count: 2 });
   });

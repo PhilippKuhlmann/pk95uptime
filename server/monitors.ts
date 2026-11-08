@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
 import type { DatabaseSync } from 'node:sqlite';
 import type {
+  Beat,
   HistoryPoint,
   HistoryRange,
   Incident,
@@ -52,7 +53,8 @@ const RANGE_MS: Record<HistoryRange, number> = {
   '30d': 30 * DAY_MS,
 };
 const MAX_HISTORY_BUCKETS = 300;
-const SPARKLINE_POINTS = 40;
+const BEAT_POINTS = 60;
+const BEAT_STATUSES: ReadonlySet<string> = new Set(['up', 'warn', 'pending', 'down']);
 
 export function parseConfig(row: MonitorRow): MonitorConfig {
   return JSON.parse(row.config) as MonitorConfig;
@@ -410,17 +412,14 @@ export class MonitorStore {
     return percent(row.good, row.good + row.bad);
   }
 
-  private sparkline(id: string): (number | null)[] {
+  private beats(id: string): Beat[] {
     const rows = this.db
-      .prepare('SELECT status, latency_ms FROM heartbeats WHERE monitor_id = ? ORDER BY at DESC, id DESC LIMIT ?')
-      .all(id, SPARKLINE_POINTS) as { status: string; latency_ms: number | null }[];
-    return rows
-      .reverse()
-      .map((row) => {
-        if (row.status === 'down' || row.status === 'pending') return null;
-        // A push without `ping` has no latency but was a success, and null means failure.
-        return row.latency_ms ?? 0;
-      });
+      .prepare('SELECT at, status, latency_ms, message FROM heartbeats WHERE monitor_id = ? ORDER BY at DESC, id DESC LIMIT ?')
+      .all(id, BEAT_POINTS) as { at: number; status: string; latency_ms: number | null; message: string | null }[];
+    return rows.reverse().map((row) => {
+      const status = BEAT_STATUSES.has(row.status) ? (row.status as Beat['status']) : 'down';
+      return { at: row.at, status, latencyMs: row.latency_ms, message: status === 'up' ? null : row.message };
+    });
   }
 
   summary(row: MonitorRow, now: number): MonitorSummary {
@@ -438,7 +437,7 @@ export class MonitorStore {
       lastMessage: row.last_message,
       certExpiresAt: row.cert_expires_at,
       uptime24h: this.uptimeSince(row.id, now - DAY_MS),
-      sparkline: this.sparkline(row.id),
+      beats: this.beats(row.id),
     };
   }
 
