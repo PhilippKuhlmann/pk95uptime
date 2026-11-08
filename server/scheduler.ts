@@ -7,6 +7,7 @@ import { log } from './log.ts';
 import { parseConfig, type AppliedResult, type MonitorRow, type MonitorStore } from './monitors.ts';
 import { alertMessage } from './notify/messages.ts';
 import type { Notifier } from './notify/index.ts';
+import type { Alert } from './state.ts';
 
 const MAX_START_JITTER_MS = 30_000;
 const MAX_CONCURRENT_CHECKS = 20;
@@ -42,6 +43,11 @@ export type SchedulerOptions = {
   /** Start offset for a monitor with this interval. Defaults to random. */
   startJitterMs?: (intervalMs: number) => number;
   shutdownGraceMs?: number;
+  /**
+   * Receives every alert instead of the notification channels. Set in Core mode, where
+   * PK95 Core sends the notifications.
+   */
+  alertSink?: (row: MonitorRow, alert: Alert) => void;
 };
 
 /**
@@ -114,6 +120,7 @@ export class Scheduler {
   private readonly limiter: Limiter;
   private readonly startJitterMs: (intervalMs: number) => number;
   private readonly shutdownGraceMs: number;
+  private readonly alertSink: ((row: MonitorRow, alert: Alert) => void) | null;
   private readonly entries = new Map<string, Entry>();
   private started = false;
   private startedAt = 0;
@@ -128,6 +135,7 @@ export class Scheduler {
     this.limiter = new Limiter(options.maxConcurrent ?? MAX_CONCURRENT_CHECKS);
     this.startJitterMs = options.startJitterMs ?? ((intervalMs) => Math.random() * Math.min(intervalMs, MAX_START_JITTER_MS));
     this.shutdownGraceMs = options.shutdownGraceMs ?? SHUTDOWN_GRACE_MS;
+    this.alertSink = options.alertSink ?? null;
   }
 
   get running(): boolean {
@@ -363,7 +371,9 @@ export class Scheduler {
   private publishResult(id: string, applied: AppliedResult): void {
     try {
       this.bus.publish({ event: 'monitor', data: this.monitors.summary(applied.row, this.now()) });
-      if (applied.alerts.length > 0) {
+      if (applied.alerts.length > 0 && this.alertSink) {
+        for (const alert of applied.alerts) this.alertSink(applied.row, alert);
+      } else if (applied.alerts.length > 0) {
         const channels = this.channels.enabledForMonitor(id);
         for (const alert of applied.alerts) {
           this.notifier.dispatch(channels, alertMessage(applied.row, alert));

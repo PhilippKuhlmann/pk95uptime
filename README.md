@@ -155,6 +155,20 @@ Bleibt das Signal länger als Intervall plus Kulanzzeit aus, gilt der Monitor al
 | `RETENTION_DAYS` | `30` | Aufbewahrung der Rohdaten in Tagen |
 | `TZ` | Systemzeit | Bestimmt die Tagesgrenzen der Statistik |
 
+## Betrieb unter PK95 Core
+
+PK95 Core startet Uptime als Container `pk95-uptime` (Image `ghcr.io/philippkuhlmann/pk95-uptime`) und setzt
+`PK95_CORE_MODE=1`, `PK95_CORE_URL` und `PK95_CORE_TOKEN`. In diesem Core-Modus gilt:
+
+- Die Verwaltung läuft über die Oberfläche von Core. Eigene Admin-Oberfläche, Ersteinrichtung und Login sind abgeschaltet.
+  Die `/api/*`-Routen akzeptieren nur noch `Authorization: Bearer <PK95_CORE_TOKEN>`.
+- Öffentliche Statusseiten (`/status/…`) und Push-URLs bleiben erreichbar.
+- Ausfälle, Erholungen und Zertifikatswarnungen gehen als Ereignisse an Core (`POST {PK95_CORE_URL}/api/v1/events`).
+  Core verschickt die Benachrichtigungen, die Kanäle hier bleiben ungenutzt.
+- `/core/health`, `/core/manifest` und `/core/backup/prepare` erfüllen das App-Protokoll v1 von PK95 Core.
+
+Ohne `PK95_CORE_MODE` läuft Uptime wie bisher eigenständig.
+
 ## Lokale Entwicklung
 
 Voraussetzung ist Node 26.

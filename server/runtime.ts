@@ -3,6 +3,7 @@ import { createApp, type AppDeps } from './app.ts';
 import { AuthService } from './auth.ts';
 import { ChannelStore } from './channels.ts';
 import type { Config } from './config.ts';
+import { alertEvent, CoreEvents, type CoreEventsOptions } from './core.ts';
 import { openDatabase } from './db.ts';
 import { EventBus } from './events.ts';
 import { MonitorStore } from './monitors.ts';
@@ -20,6 +21,7 @@ export type RuntimeOverrides = {
   scheduler?: Partial<Pick<SchedulerOptions, 'check' | 'startJitterMs' | 'shutdownGraceMs'>>;
   app?: Partial<Pick<AppDeps, 'attempts' | 'pushLimiter' | 'check' | 'sseKeepaliveMs'>>;
   credentialGate?: ConcurrencyGate;
+  coreEvents?: CoreEventsOptions;
 };
 
 export type Runtime = ReturnType<typeof createRuntime>;
@@ -32,7 +34,10 @@ export function createRuntime(config: Config, overrides: RuntimeOverrides = {}) 
   const channels = new ChannelStore(db);
   const bus = new EventBus();
   const notifier = new Notifier({ channels, now, ...overrides.notifier });
-  const scheduler = new Scheduler({ monitors, channels, notifier, bus, now, ...overrides.scheduler });
+  // Core mode: alerts go to PK95 Core, which owns the notification channels.
+  const coreEvents = config.core ? new CoreEvents(config.core, { now, ...overrides.coreEvents }) : null;
+  const alertSink = coreEvents ? (row: Parameters<typeof alertEvent>[0], alert: Parameters<typeof alertEvent>[1]) => coreEvents.send(alertEvent(row, alert, now())) : undefined;
+  const scheduler = new Scheduler({ monitors, channels, notifier, bus, now, alertSink, ...overrides.scheduler });
   const auth = new AuthService(db, now, overrides.credentialGate);
   const statusPage = new StatusPageService(db, monitors, now);
 
@@ -45,7 +50,12 @@ export function createRuntime(config: Config, overrides: RuntimeOverrides = {}) 
     }
   };
 
-  const app = createApp({ config, monitors, channels, notifier, scheduler, bus, auth, statusPage, now, healthy, ...overrides.app });
+  // Before a backup by PK95 Core: write the WAL back into the database file.
+  const checkpoint = (): void => {
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  };
+
+  const app = createApp({ config, monitors, channels, notifier, scheduler, bus, auth, statusPage, now, healthy, checkpoint, ...overrides.app });
 
   let stopRetention: (() => void) | null = null;
 
@@ -56,6 +66,7 @@ export function createRuntime(config: Config, overrides: RuntimeOverrides = {}) 
     channels,
     bus,
     notifier,
+    coreEvents,
     scheduler,
     auth,
     statusPage,
@@ -69,6 +80,7 @@ export function createRuntime(config: Config, overrides: RuntimeOverrides = {}) 
       bus.closeAll();
       await scheduler.stop();
       await notifier.drain(NOTIFY_DRAIN_MS);
+      await coreEvents?.drain(NOTIFY_DRAIN_MS);
       db.close();
     },
   };

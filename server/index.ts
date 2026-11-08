@@ -15,8 +15,11 @@ function main(): void {
     log.warn('dist/web fehlt: Nur die API ist verfügbar. Mit "npm run build" entsteht die Oberfläche.');
   }
 
-  const setupToken = runtime.auth.prepareSetup();
-  if (setupToken) {
+  // Under PK95 Core there is no own login: Core manages this instance with its service token.
+  const setupToken = config.core ? null : runtime.auth.prepareSetup();
+  if (config.core) {
+    log.info(`Core-Modus: verwaltet von PK95 Core (${config.core.url})`);
+  } else if (setupToken) {
     log.info('Noch kein Administrator eingerichtet.');
     log.info(`Setup-Token für die Ersteinrichtung: ${setupToken}`);
   }

@@ -12,6 +12,7 @@ import { ChannelValidationError, type ChannelStore } from './channels.ts';
 import { runChecker } from './checks/index.ts';
 import type { Checker } from './checks/common.ts';
 import type { Config } from './config.ts';
+import { bearerMatches, manifest } from './core.ts';
 import type { MonitorConfig, TelegramChat } from '../shared/api.ts';
 import type { BusEvent, EventBus } from './events.ts';
 import { clean } from './format.ts';
@@ -58,6 +59,12 @@ const CONTENT_SECURITY_POLICY = [
 
 const PUBLIC_API_PATHS = new Set(['/api/health', '/api/public/status', '/api/auth/state', '/api/auth/setup', '/api/auth/login']);
 const PUBLIC_STATUS_PREFIX = '/api/public/status/';
+/** Own accounts are switched off while PK95 Core manages the instance. */
+const CORE_BLOCKED_AUTH_PATHS = new Set(['/api/auth/setup', '/api/auth/login', '/api/auth/logout', '/api/auth/password']);
+/** Pages of the web app that stay public in Core mode (same pattern as web/src/main.tsx). */
+const PUBLIC_PAGE = /^\/status(?:\/[^/]+)?\/?$/;
+/** Requests authenticated with Core's service token act as this session. */
+const CORE_SESSION: Session = { tokenHash: 'pk95-core', userId: 'pk95-core', username: 'PK95 Core', renewed: false };
 
 export type AppDeps = {
   config: Config;
@@ -74,6 +81,8 @@ export type AppDeps = {
   now?: () => number;
   healthy?: () => boolean;
   sseKeepaliveMs?: number;
+  /** Makes the database file consistent before PK95 Core backs it up. */
+  checkpoint?: () => void;
 };
 
 type AppEnv = { Variables: { session: Session } };
@@ -296,7 +305,17 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // later cannot end up public by accident.
   app.use('/api/*', async (c, next) => {
     const path = c.req.path;
+    const core = config.core;
+    if (core && CORE_BLOCKED_AUTH_PATHS.has(path)) {
+      throw new HttpError(403, 'Diese Instanz wird über PK95 Core verwaltet');
+    }
     if (PUBLIC_API_PATHS.has(path) || path.startsWith(PUBLIC_STATUS_PREFIX) || path.startsWith('/api/push/')) return next();
+    if (core) {
+      // Core mode: only PK95 Core's service token, no cookie sessions.
+      if (!bearerMatches(c.req.header('authorization'), core.token)) throw new HttpError(401, 'Diese Instanz wird über PK95 Core verwaltet');
+      c.set('session', CORE_SESSION);
+      return next();
+    }
     const token = getCookie(c, SESSION_COOKIE);
     const session = token ? auth.authenticate(token) : null;
     if (!token || !session) throw new HttpError(401, 'Bitte zuerst anmelden');
@@ -317,11 +336,12 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
 
   // ── Public ───────────────────────────────────────────────────────────
 
-  app.get('/api/health', (c) => {
+  const health = (c: Ctx): Response => {
     const ok = deps.healthy ? deps.healthy() : true;
     const schedulerRunning = scheduler.running;
     return c.json({ ok: ok && schedulerRunning, schedulerRunning }, ok && schedulerRunning ? 200 : 503);
-  });
+  };
+  app.get('/api/health', health);
 
   app.get('/api/public/status', (c) => {
     c.header('Cache-Control', 'public, max-age=30');
@@ -368,7 +388,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.get('/api/auth/state', (c) => {
     const token = getCookie(c, SESSION_COOKIE);
     const username = token ? auth.peekUsername(token) : null;
-    return c.json<AuthState>({ setupRequired: auth.setupRequired(), authenticated: username !== null, username });
+    return c.json<AuthState>({ setupRequired: !config.core && auth.setupRequired(), authenticated: username !== null, username });
   });
 
   app.post('/api/auth/setup', async (c) => {
@@ -654,11 +674,13 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
       const unsubscribe = bus.subscribe(push, close);
       // Logging out or changing the password ends streams already open, at once.
       const stopWatching = auth.onSessionEnded(session.tokenHash, close);
-      // The session may have ended between the auth check and this point.
-      if (!auth.sessionActive(session.tokenHash)) close();
+      // The session may have ended between the auth check and this point. Core's service
+      // token is no stored session: it stays valid as long as the instance runs.
+      const sessionGone = (): boolean => session !== CORE_SESSION && !auth.sessionActive(session.tokenHash);
+      if (sessionGone()) close();
       const keepalive = setInterval(() => {
         // Only natural expiry gets here: no one deletes that session, it just runs out.
-        if (!auth.sessionActive(session.tokenHash)) close();
+        if (sessionGone()) close();
         else push({ event: 'ping', data: {} });
       }, sseKeepaliveMs);
       keepalive.unref();
@@ -684,11 +706,53 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     });
   });
 
+  // ── PK95 Core (app protocol v1) ──────────────────────────────────────
+
+  const requireCore = (c: Ctx): void => {
+    if (!config.core) throw new HttpError(404, 'Diese Instanz läuft nicht unter PK95 Core');
+    if (!bearerMatches(c.req.header('authorization'), config.core.token)) throw new HttpError(401, 'Ungültiger Service-Token');
+  };
+
+  app.use('/core/*', async (c, next) => {
+    await next();
+    c.header('Cache-Control', 'no-store');
+  });
+
+  app.get('/core/health', (c) => {
+    if (!config.core) throw new HttpError(404, 'Diese Instanz läuft nicht unter PK95 Core');
+    return health(c);
+  });
+
+  app.get('/core/manifest', (c) => {
+    requireCore(c);
+    return c.json(manifest());
+  });
+
+  app.post('/core/backup/prepare', (c) => {
+    requireCore(c);
+    deps.checkpoint?.();
+    return c.body(null, 204);
+  });
+
+  app.all('/core/*', () => {
+    throw new HttpError(404, 'Diese Route gibt es nicht');
+  });
+
   // ── Fallthrough ──────────────────────────────────────────────────────
 
   app.all('/api/*', () => {
     throw new HttpError(404, 'Diese API-Route gibt es nicht');
   });
+
+  if (config.core) {
+    // The admin interface lives in PK95 Core now. Public status pages and the files they
+    // load (hashed assets, icons in the web root) stay reachable.
+    app.use('*', async (c, next) => {
+      const path = c.req.path;
+      if (PUBLIC_PAGE.test(path) || path.startsWith('/assets/') || /^\/[^/]+\.[a-z0-9]+$/i.test(path)) return next();
+      return c.text('PK95 Uptime wird über PK95 Core verwaltet.', 404);
+    });
+  }
 
   if (existsSync(config.webRoot)) {
     app.use(

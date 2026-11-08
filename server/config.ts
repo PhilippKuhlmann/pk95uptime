@@ -10,7 +10,30 @@ export type Config = {
   trustProxy: boolean;
   retentionDays: number;
   webRoot: string;
+  /** Set when PK95 Core runs this instance (PK95_CORE_MODE=1): see PK95 Core, docs/app-protocol.md. */
+  core: CoreConfig | null;
 };
+
+export type CoreConfig = {
+  /** Base URL of PK95 Core inside the Docker network, without trailing slash. */
+  url: string;
+  /** Service token Core sends as "Authorization: Bearer …" and expects on events. */
+  token: string;
+};
+
+function parseCore(env: NodeJS.ProcessEnv): CoreConfig | null {
+  if (env.PK95_CORE_MODE !== '1') return null;
+  const token = env.PK95_CORE_TOKEN ?? '';
+  if (token.length < 32) throw new Error('PK95_CORE_TOKEN must be set (at least 32 characters) when PK95_CORE_MODE=1');
+  let url: URL;
+  try {
+    url = new URL(env.PK95_CORE_URL ?? '');
+  } catch {
+    throw new Error('PK95_CORE_URL is not a valid URL');
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('PK95_CORE_URL must start with http:// or https://');
+  return { url: `${url.origin}${url.pathname}`.replace(/\/+$/, ''), token };
+}
 
 function parseIntInRange(name: string, raw: string | undefined, fallback: number, min: number, max: number): number {
   if (raw === undefined || raw === '') return fallback;
@@ -46,5 +69,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     trustProxy: env.TRUST_PROXY === '1',
     retentionDays: parseIntInRange('RETENTION_DAYS', env.RETENTION_DAYS, 30, 1, 3650),
     webRoot: resolve(import.meta.dirname, '../dist/web'),
+    core: parseCore(env),
   };
 }

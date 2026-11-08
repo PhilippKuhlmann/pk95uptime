@@ -42,6 +42,7 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     trustProxy: false,
     retentionDays: 30,
     webRoot: join(tempDir(), 'no-web-build'),
+    core: null,
     ...overrides,
   };
 }
