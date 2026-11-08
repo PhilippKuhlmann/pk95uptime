@@ -6,7 +6,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
-import type { ApiError, AuthState, Channel, GroupRenameResult, MonitorDetail, MonitorInput, MonitorSummary, MonitorTestInput, StatusPageConfig } from '../shared/api.ts';
+import type { ApiError, AuthState, Channel, GroupRenameResult, MonitorDetail, MonitorInput, MonitorSummary, MonitorTestInput, StatusPageConfig, StatusPageInput } from '../shared/api.ts';
 import { SESSION_COOKIE, SESSION_TTL_MS, type AuthService, type Session } from './auth.ts';
 import { ChannelValidationError, type ChannelStore } from './channels.ts';
 import { runChecker } from './checks/index.ts';
@@ -33,10 +33,11 @@ import {
   monitorTestSchema,
   passwordChangeSchema,
   setupSchema,
+  STATUS_PAGE_SLUG,
   statusPageSchema,
   telegramChatsSchema,
 } from './schemas.ts';
-import type { StatusPageService } from './statuspage.ts';
+import { MAX_STATUS_PAGES, type StatusPageService } from './statuspage.ts';
 
 const MAX_BODY_BYTES = 256 * 1024;
 const SSE_MAX_QUEUE = 1000;
@@ -56,6 +57,7 @@ const CONTENT_SECURITY_POLICY = [
 ].join('; ');
 
 const PUBLIC_API_PATHS = new Set(['/api/health', '/api/public/status', '/api/auth/state', '/api/auth/setup', '/api/auth/login']);
+const PUBLIC_STATUS_PREFIX = '/api/public/status/';
 
 export type AppDeps = {
   config: Config;
@@ -294,7 +296,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // later cannot end up public by accident.
   app.use('/api/*', async (c, next) => {
     const path = c.req.path;
-    if (PUBLIC_API_PATHS.has(path) || path.startsWith('/api/push/')) return next();
+    if (PUBLIC_API_PATHS.has(path) || path.startsWith(PUBLIC_STATUS_PREFIX) || path.startsWith('/api/push/')) return next();
     const token = getCookie(c, SESSION_COOKIE);
     const session = token ? auth.authenticate(token) : null;
     if (!token || !session) throw new HttpError(401, 'Bitte zuerst anmelden');
@@ -324,6 +326,14 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.get('/api/public/status', (c) => {
     c.header('Cache-Control', 'public, max-age=30');
     return c.json(statusPage.getPublic());
+  });
+
+  app.get('/api/public/status/:slug', (c) => {
+    c.header('Cache-Control', 'public, max-age=30');
+    const slug = c.req.param('slug').toLowerCase();
+    // An address no page could have is answered like an unknown one, without a lookup.
+    if (slug.length > 60 || !STATUS_PAGE_SLUG.test(slug)) return c.json({ enabled: false });
+    return c.json(statusPage.getPublic(slug));
   });
 
   const handlePush = (c: Ctx): Response => {
@@ -569,11 +579,9 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
 
   // ── Status page ──────────────────────────────────────────────────────
 
-  app.get('/api/status-page', (c) => c.json<StatusPageConfig>(statusPage.getConfig()));
-
-  app.put('/api/status-page', async (c) => {
-    const input = await readBody(c, statusPageSchema);
+  const checkStatusPage = (input: StatusPageInput, exceptId?: string): void => {
     const fields: Record<string, string> = {};
+    if (statusPage.slugTaken(input.slug, exceptId)) fields.slug = 'Diese Adresse hat schon eine andere Statusseite';
     const seen = new Set<string>();
     input.monitors.forEach((entry, index) => {
       if (!monitors.get(entry.monitorId)) fields[`monitors.${index}.monitorId`] = 'Dieser Monitor existiert nicht';
@@ -581,8 +589,37 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
       seen.add(entry.monitorId);
     });
     if (Object.keys(fields).length > 0) throw fieldError(fields);
-    statusPage.setConfig(input);
-    return c.json<StatusPageConfig>(statusPage.getConfig());
+  };
+
+  const requireStatusPage = (c: Ctx): StatusPageConfig => {
+    const page = statusPage.get(c.req.param('id') as string);
+    if (!page) throw notFound('Die Statusseite');
+    return page;
+  };
+
+  app.get('/api/status-pages', (c) => c.json<StatusPageConfig[]>(statusPage.list()));
+
+  app.get('/api/status-pages/:id', (c) => c.json<StatusPageConfig>(requireStatusPage(c)));
+
+  app.post('/api/status-pages', async (c) => {
+    const input: StatusPageInput = await readBody(c, statusPageSchema);
+    if (statusPage.count() >= MAX_STATUS_PAGES) throw new HttpError(400, `Mehr als ${MAX_STATUS_PAGES} Statusseiten sind nicht möglich`);
+    checkStatusPage(input);
+    return c.json<StatusPageConfig>(statusPage.create(input, now()), 201);
+  });
+
+  app.put('/api/status-pages/:id', async (c) => {
+    const id = requireStatusPage(c).id;
+    const input: StatusPageInput = await readBody(c, statusPageSchema);
+    checkStatusPage(input, id);
+    const page = statusPage.update(id, input);
+    if (!page) throw notFound('Die Statusseite');
+    return c.json<StatusPageConfig>(page);
+  });
+
+  app.delete('/api/status-pages/:id', (c) => {
+    if (!statusPage.delete(requireStatusPage(c).id)) throw notFound('Die Statusseite');
+    return c.json({ ok: true });
   });
 
   // ── Live events ──────────────────────────────────────────────────────

@@ -1,22 +1,28 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { StatusPageConfig } from '../../../shared/api.ts';
+import type { StatusPageConfig, StatusPageInput } from '../../../shared/api.ts';
 import { ApiFailure, errorMessage } from '../lib/http.ts';
 import { api } from './api.ts';
 import { useMonitors } from './store.tsx';
 
 type StatusPageDraft = {
+  /** The page the draft belongs to. */
+  pageId: string | null;
   config: StatusPageConfig | null;
+  /** As last saved: the public address is the saved one, not the one being typed. */
+  saved: StatusPageConfig | null;
   dirty: boolean;
   loadError: string | null;
   fields: Record<string, string>;
   formError: string | null;
   saving: boolean;
   setConfig: (config: StatusPageConfig) => void;
-  /** Fetches the saved config, unless there are edits that a fetch would overwrite. */
-  load: () => Promise<void>;
+  /** Fetches a page, unless there are edits (to this or another page) that a fetch would overwrite. */
+  load: (id: string) => Promise<void>;
   /** Resolves to true once the draft is saved. */
   save: () => Promise<boolean>;
   discard: () => void;
+  /** Drops the draft altogether, after its page was deleted. */
+  forget: () => void;
 };
 
 const StatusPageDraftContext = createContext<StatusPageDraft | null>(null);
@@ -33,29 +39,42 @@ export function useStatusPageDraft(): StatusPageDraft {
   return value;
 }
 
+export function toInput(config: StatusPageConfig): StatusPageInput {
+  return {
+    slug: config.slug,
+    enabled: config.enabled,
+    title: config.title,
+    description: config.description,
+    range: config.range,
+    monitors: config.monitors,
+  };
+}
+
 function withoutMonitors(config: StatusPageConfig, gone: Set<string>): StatusPageConfig {
   return { ...config, monitors: config.monitors.filter((entry) => !gone.has(entry.monitorId)) };
 }
 
 /**
  * Lives above the routes, so edits survive a switch to another tab, as they do in a native app.
- * Leaving the page itself is the one step that loses them, and the browser asks before that.
+ * Leaving the app itself is the one step that loses them, and the browser asks before that.
  */
 export function StatusPageDraftProvider({ children }: { children: ReactNode }) {
   const { monitors } = useMonitors();
+  const [pageId, setPageId] = useState<string | null>(null);
   const [config, setConfig] = useState<StatusPageConfig | null>(null);
-  const [saved, setSaved] = useState('');
+  const [saved, setSaved] = useState<StatusPageConfig | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const dirty = config !== null && JSON.stringify(config) !== saved;
+  const dirty = config !== null && saved !== null && JSON.stringify(config) !== JSON.stringify(saved);
   // A fetch or save may finish after further edits, so it needs the state of that moment.
-  const latest = useRef({ config, saved, dirty, saving });
-  latest.current = { config, saved, dirty, saving };
+  const latest = useRef({ pageId, config, saved, dirty, saving });
+  latest.current = { pageId, config, saved, dirty, saving };
   const monitorsRef = useRef(monitors);
   monitorsRef.current = monitors;
+  const requested = useRef<string | null>(null);
 
   useEffect(
     () => () => {
@@ -64,22 +83,29 @@ export function StatusPageDraftProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (id: string) => {
     if (latest.current.dirty) return;
+    requested.current = id;
+    if (latest.current.pageId !== id) {
+      setPageId(id);
+      setConfig(null);
+      setSaved(null);
+      setFields({});
+      setFormError(null);
+    }
     setLoadError(null);
     try {
-      const next = await api.statusPage.get();
-      if (latest.current.dirty) return;
-      const kept = keptDraft;
+      const next = await api.statusPages.get(id);
+      if (latest.current.dirty || requested.current !== id) return;
+      const kept = keptDraft?.id === id ? keptDraft : null;
       keptDraft = null;
       const known = monitorsRef.current;
       setConfig(
-        kept && known
-          ? { ...kept, monitors: kept.monitors.filter((entry) => known.some((monitor) => monitor.id === entry.monitorId)) }
-          : (kept ?? next),
+        kept && known ? { ...kept, monitors: kept.monitors.filter((entry) => known.some((monitor) => monitor.id === entry.monitorId)) } : (kept ?? next),
       );
-      setSaved(JSON.stringify(next));
+      setSaved(next);
     } catch (cause) {
+      if (requested.current !== id) return;
       if (cause instanceof ApiFailure && cause.status === 401) return;
       setLoadError(errorMessage(cause));
     }
@@ -92,8 +118,8 @@ export function StatusPageDraftProvider({ children }: { children: ReactNode }) {
     setFields({});
     setFormError(null);
     try {
-      const next = await api.statusPage.save(draft);
-      setSaved(JSON.stringify(next));
+      const next = await api.statusPages.update(draft.id, toInput(draft));
+      setSaved(next);
       // Edits made while the request was on its way stay in the draft.
       if (JSON.stringify(latest.current.config) === JSON.stringify(draft)) setConfig(next);
       return true;
@@ -110,12 +136,23 @@ export function StatusPageDraftProvider({ children }: { children: ReactNode }) {
     const { saved: baseline } = latest.current;
     // Discarding right before a logout must not leave the edits to be kept on unmount.
     latest.current = { ...latest.current, dirty: false };
-    if (baseline) setConfig(JSON.parse(baseline) as StatusPageConfig);
+    if (baseline) setConfig(baseline);
     setFields({});
     setFormError(null);
   }, []);
 
-  // The server drops a deleted monitor from the page and refuses a draft that still names it.
+  const forget = useCallback(() => {
+    latest.current = { ...latest.current, dirty: false };
+    requested.current = null;
+    setPageId(null);
+    setConfig(null);
+    setSaved(null);
+    setFields({});
+    setFormError(null);
+    setLoadError(null);
+  }, []);
+
+  // The server drops a deleted monitor from every page and refuses a draft that still names it.
   const knownIds = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!monitors) return;
@@ -125,7 +162,7 @@ export function StatusPageDraftProvider({ children }: { children: ReactNode }) {
     const { config: draft, saved: baseline } = latest.current;
     if (!draft || !draft.monitors.some((entry) => gone.has(entry.monitorId))) return;
     setConfig(withoutMonitors(draft, gone));
-    if (baseline) setSaved(JSON.stringify(withoutMonitors(JSON.parse(baseline) as StatusPageConfig, gone)));
+    if (baseline) setSaved(withoutMonitors(baseline, gone));
     // Field errors are addressed by position, and the positions just changed.
     setFields({});
   }, [monitors]);
@@ -138,8 +175,8 @@ export function StatusPageDraftProvider({ children }: { children: ReactNode }) {
   }, [dirty]);
 
   const value = useMemo(
-    () => ({ config, dirty, loadError, fields, formError, saving, setConfig, load, save, discard }),
-    [config, dirty, loadError, fields, formError, saving, load, save, discard],
+    () => ({ pageId, config, saved, dirty, loadError, fields, formError, saving, setConfig, load, save, discard, forget }),
+    [pageId, config, saved, dirty, loadError, fields, formError, saving, load, save, discard, forget],
   );
 
   return <StatusPageDraftContext.Provider value={value}>{children}</StatusPageDraftContext.Provider>;

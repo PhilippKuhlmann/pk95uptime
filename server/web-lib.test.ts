@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { before, describe, test } from 'node:test';
-import { formatPercent, formatShortDateTime } from '../web/src/lib/format.ts';
+import { formatPercent, formatShortDateTime, formatSpan } from '../web/src/lib/format.ts';
 import { statusPageSchema } from './schemas.ts';
 
 const NBSP = ' ';
@@ -30,6 +30,16 @@ describe('formatShortDateTime', () => {
   });
 });
 
+describe('formatSpan', () => {
+  const at = (day: number, hour: number) => new Date(2026, 10, day, hour).getTime();
+  test('a day shows its date, hours show the span', () => {
+    assert.equal(formatSpan(at(8, 0), at(9, 0)), '8. Nov. 2026');
+    assert.equal(formatSpan(at(8, 14), at(8, 15)), `8. Nov., 14–15${NBSP}Uhr`);
+    assert.equal(formatSpan(at(8, 18), at(9, 0)), `8. Nov., 18–24${NBSP}Uhr`);
+    assert.equal(formatSpan(at(8, 0), at(8, 6)), `8. Nov., 00–06${NBSP}Uhr`);
+  });
+});
+
 describe('parseRoute', () => {
   let parseRoute: typeof import('../web/src/admin/router.ts').parseRoute;
 
@@ -48,11 +58,18 @@ describe('parseRoute', () => {
     assert.deepEqual(parseRoute('/monitors/a%20b'), { name: 'monitor', id: 'a b' });
     assert.deepEqual(parseRoute('/monitors/abc/'), { name: 'monitor', id: 'abc' });
   });
+
+  test('status pages: the list, one page, and the old single address', () => {
+    assert.deepEqual(parseRoute('/status-pages'), { name: 'status-pages' });
+    assert.deepEqual(parseRoute('/status-page'), { name: 'status-pages' });
+    assert.deepEqual(parseRoute('/status-pages/abc'), { name: 'status-page', id: 'abc' });
+    assert.deepEqual(parseRoute('/status-pages/%'), { name: 'not-found' });
+  });
 });
 
 describe('status page schema', () => {
   test('names the field as the form labels it', () => {
-    const result = statusPageSchema.safeParse({ enabled: true, title: 'T', description: '', monitors: [{ monitorId: 'm', publicName: ' ', group: '' }] });
+    const result = statusPageSchema.safeParse({ slug: 'status', enabled: true, title: 'T', description: '', range: '90d', monitors: [{ monitorId: 'm', publicName: ' ', group: '' }] });
     assert.equal(result.success, false);
     assert.equal(result.error?.issues[0]?.message, 'Bitte einen Anzeigenamen angeben');
   });

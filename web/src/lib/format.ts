@@ -103,6 +103,19 @@ export function formatDayKey(day: string): string {
   return dateOnly.format(new Date(year ?? 1970, (month ?? 1) - 1, date ?? 1));
 }
 
+const dayMonth = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short' });
+const hourOf = (at: number): string => String(new Date(at).getHours()).padStart(2, '0');
+
+/**
+ * Label of a status bar: "3. Nov. 2026" for a whole day, "8. Nov., 14–15 Uhr" for hours. A day
+ * is read at its middle, so a viewer a few time zones away still sees the server's date.
+ */
+export function formatSpan(start: number, end: number): string {
+  if (end - start >= 20 * HOUR) return dateOnly.format(start + (end - start) / 2);
+  const to = hourOf(end) === '00' ? '24' : hourOf(end);
+  return `${dayMonth.format(start)}, ${hourOf(start)}–${to}${NBSP}Uhr`;
+}
+
 export function daysUntil(at: number, now: number): number {
   return Math.floor((at - now) / DAY);
 }

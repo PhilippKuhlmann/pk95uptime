@@ -522,6 +522,20 @@ export class MonitorStore {
     return new Map(rows.map((row) => [row.day, { good: row.up_checks, bad: row.down_checks }]));
   }
 
+  /**
+   * Checks counted per span of `size` ms from `start`, keyed by the span's index. Attempts inside
+   * the retry budget count for neither side, as in the daily totals.
+   */
+  spanStats(id: string, start: number, size: number, count: number): Map<number, { good: number; bad: number }> {
+    const rows = this.db
+      .prepare(
+        `SELECT CAST((at - ?) / ? AS INTEGER) AS span, SUM(status IN ('up', 'warn')) AS good, SUM(status = 'down') AS bad
+         FROM heartbeats WHERE monitor_id = ? AND at >= ? AND at < ? GROUP BY span`,
+      )
+      .all(start, size, id, start, start + size * count) as { span: number; good: number; bad: number }[];
+    return new Map(rows.map((row) => [row.span, { good: row.good, bad: row.bad }]));
+  }
+
   /** Newest incidents across several monitors, for the public page. */
   recentIncidents(ids: string[], since: number, limit: number): { monitor_id: string; started_at: number; resolved_at: number | null }[] {
     if (ids.length === 0) return [];

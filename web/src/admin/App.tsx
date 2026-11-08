@@ -16,7 +16,7 @@ import { consumePageFocus, goBackToList, linkHandler, monitorPath, navigate, use
 import { SettingsPage } from './Settings.tsx';
 import { capturePointer } from './Sheet.tsx';
 import { MonitorSidebarContent } from './Sidebar.tsx';
-import { StatusPageAdmin } from './StatusPageAdmin.tsx';
+import { StatusPageEditor, StatusPagesList } from './StatusPageAdmin.tsx';
 import { StatusPageDraftProvider } from './statusPageDraft.tsx';
 import { MonitorsProvider, outageCountText, useMonitors } from './store.tsx';
 import { ErrorState, ToastProvider } from './ui.tsx';
@@ -24,7 +24,12 @@ import { ErrorState, ToastProvider } from './ui.tsx';
 const TABS = [
   { path: '/', label: 'Monitore', icon: <IconPulse size={22} />, match: (route: Route) => route.name === 'monitors' || route.name === 'monitor' },
   { path: '/channels', label: 'Mittei\u00ADlungen', icon: <IconBell size={22} />, match: (route: Route) => route.name === 'channels' },
-  { path: '/status-page', label: 'Status\u00ADseite', icon: <IconGlobe size={22} />, match: (route: Route) => route.name === 'status-page' },
+  {
+    path: '/status-pages',
+    label: 'Status\u00ADseiten',
+    icon: <IconGlobe size={22} />,
+    match: (route: Route) => route.name === 'status-pages' || route.name === 'status-page',
+  },
   { path: '/settings', label: 'Konto', icon: <IconPerson size={22} />, match: (route: Route) => route.name === 'settings' },
 ];
 
@@ -245,6 +250,7 @@ function PhoneStack({
 
 const PAGE_TITLE: Partial<Record<Route['name'], string>> = {
   channels: 'Mitteilungen',
+  'status-pages': 'Statusseiten',
   'status-page': 'Statusseite',
   settings: 'Konto',
   'not-found': 'Nicht gefunden',
@@ -354,7 +360,8 @@ function Shell({ auth, onLoggedOut }: { auth: AuthState; onLoggedOut: () => void
           (monitorId ? <MonitorDetailView key={monitorId} id={monitorId} onEdit={openEdit} /> : <EmptyDetail />)}
         {narrow && onMonitorsTab && <PhoneStack id={monitorId} x={stackX} onEdit={openEdit} />}
         {showPage && route.name === 'channels' && <ChannelsPage />}
-        {showPage && route.name === 'status-page' && <StatusPageAdmin />}
+        {showPage && route.name === 'status-pages' && <StatusPagesList />}
+        {showPage && route.name === 'status-page' && <StatusPageEditor id={route.id} />}
         {showPage && route.name === 'settings' && <SettingsPage username={auth.username} onLoggedOut={onLoggedOut} />}
         {showPage && route.name === 'not-found' && (
           <div className="page page-center">

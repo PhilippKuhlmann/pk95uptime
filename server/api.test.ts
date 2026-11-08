@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { before, describe, test } from 'node:test';
-import type { AuthState, Channel, MonitorDetail, MonitorInput, MonitorSummary, PublicStatusResponse } from '../shared/api.ts';
+import type { AuthState, Channel, MonitorDetail, MonitorInput, MonitorSummary, PublicStatusResponse, StatusPageConfig, StatusPageInput } from '../shared/api.ts';
 import type { Checker } from './checks/common.ts';
 import type { MonitorConfig } from '../shared/api.ts';
 import { DAY_MS, dayKey } from './format.ts';
@@ -117,7 +117,9 @@ describe('sessions and passwords', () => {
       ['POST', '/api/monitors/test'],
       ['POST', '/api/monitors/groups/rename'],
       ['GET', '/api/channels'],
-      ['GET', '/api/status-page'],
+      ['GET', '/api/status-pages'],
+      ['POST', '/api/status-pages'],
+      ['DELETE', '/api/status-pages/x'],
       ['GET', '/api/events'],
       ['POST', '/api/auth/logout'],
       ['POST', '/api/auth/password'],
@@ -1221,29 +1223,50 @@ describe('public status endpoint', () => {
     monitors.applyResult(fixtures.push.id, { status: 'up', latencyMs: SECRET_LATENCY, message: SECRET_MESSAGE, certExpiresAt: null, at }, { signal: true });
   });
 
-  test('disabled by default: exactly { enabled: false }, without a login', async () => {
-    const response = await fetch(`${server.url}/api/public/status`);
-    assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { enabled: false });
-    assert.equal(response.headers.get('cache-control'), 'public, max-age=30');
+  type Enabled = Extract<PublicStatusResponse, { enabled: true }>;
+  const page = (overrides: Partial<StatusPageInput> = {}): StatusPageInput => ({
+    slug: 'status',
+    enabled: true,
+    title: 'Unser Status',
+    description: 'Beschreibung',
+    range: '90d',
+    monitors: [],
+    ...overrides,
+  });
+  const readPublic = async (slug?: string): Promise<{ response: Response; text: string; body: PublicStatusResponse }> => {
+    server.runtime.statusPage.invalidate();
+    const response = await fetch(`${server.url}/api/public/status${slug === undefined ? '' : `/${slug}`}`);
+    const text = await response.text();
+    return { response, text, body: JSON.parse(text) as PublicStatusResponse };
+  };
+  let mainId = '';
+
+  test('without a page: exactly { enabled: false }, without a login', async () => {
+    for (const slug of [undefined, 'status', 'gibt-es-nicht', 'Ungültig!', 'x'.repeat(200)]) {
+      const { response, body } = await readPublic(slug === undefined ? undefined : encodeURIComponent(slug));
+      assert.equal(response.status, 200, String(slug));
+      assert.deepEqual(body, { enabled: false });
+      assert.equal(response.headers.get('cache-control'), 'public, max-age=30');
+    }
   });
 
   test('contains only the released monitors and no internal value', async () => {
-    const saved = await admin.json('PUT', '/api/status-page', {
-      enabled: true,
-      title: 'Unser Status',
-      description: 'Beschreibung',
-      monitors: [
-        { monitorId: fixtures.http.id, publicName: 'Website', group: 'Dienste' },
-        { monitorId: fixtures.tcp.id, publicName: 'Datenbank', group: 'Technik' },
-        { monitorId: fixtures.push.id, publicName: 'Backup', group: 'Dienste' },
-      ],
-    });
-    assert.equal(saved.status, 200);
+    const saved = await admin.json<StatusPageConfig>(
+      'POST',
+      '/api/status-pages',
+      page({
+        monitors: [
+          { monitorId: fixtures.http.id, publicName: 'Website', group: 'Dienste' },
+          { monitorId: fixtures.tcp.id, publicName: 'Datenbank', group: 'Technik' },
+          { monitorId: fixtures.push.id, publicName: 'Backup', group: 'Dienste' },
+        ],
+      }),
+    );
+    assert.equal(saved.status, 201);
+    mainId = saved.body.id;
 
-    const response = await fetch(`${server.url}/api/public/status`);
-    const text = await response.text();
-    const body = JSON.parse(text) as Extract<PublicStatusResponse, { enabled: true }>;
+    const { text, body: raw } = await readPublic('status');
+    const body = raw as Enabled;
 
     const forbidden = [
       SECRET_HOST,
@@ -1270,6 +1293,8 @@ describe('public status endpoint', () => {
       'pushUrl',
       'push_token',
       'certExpiresAt',
+      'slug',
+      mainId,
       ...Object.values(fixtures).map((monitor) => monitor.id),
       ...Object.values(fixtures).flatMap((monitor) => (monitor.pushUrl ? [monitor.pushUrl.split('/').pop() as string] : [])),
     ];
@@ -1278,8 +1303,9 @@ describe('public status endpoint', () => {
     }
 
     // Allowlist of the exact shape, so a new field fails this test by default.
-    assert.deepEqual(Object.keys(body).sort(), ['description', 'enabled', 'groups', 'incidents', 'overall', 'title', 'updatedAt']);
+    assert.deepEqual(Object.keys(body).sort(), ['description', 'enabled', 'groups', 'incidents', 'overall', 'range', 'title', 'updatedAt']);
     assert.equal(body.title, 'Unser Status');
+    assert.equal(body.range, '90d');
     assert.equal(body.overall, 'outage');
     assert.deepEqual(body.groups.map((group) => group.name), ['Dienste', 'Technik']);
     assert.deepEqual(body.groups.map((group) => group.monitors.map((monitor) => monitor.name)), [['Website', 'Backup'], ['Datenbank']]);
@@ -1287,9 +1313,9 @@ describe('public status endpoint', () => {
     for (const group of body.groups) {
       assert.deepEqual(Object.keys(group).sort(), ['monitors', 'name']);
       for (const monitor of group.monitors) {
-        assert.deepEqual(Object.keys(monitor).sort(), ['days', 'key', 'name', 'status', 'uptime90d']);
-        assert.equal(monitor.days.length, 90);
-        for (const day of monitor.days) assert.deepEqual(Object.keys(day).sort(), ['day', 'uptime']);
+        assert.deepEqual(Object.keys(monitor).sort(), ['bars', 'key', 'name', 'status', 'uptime']);
+        assert.equal(monitor.bars.length, 90);
+        for (const bar of monitor.bars) assert.deepEqual(Object.keys(bar).sort(), ['end', 'start', 'uptime']);
       }
     }
     assert.equal(body.incidents.length, 1, 'the incident of the hidden monitor stays hidden');
@@ -1297,11 +1323,16 @@ describe('public status endpoint', () => {
     assert.equal(body.incidents[0]?.monitorName, 'Datenbank');
   });
 
+  test('plain /status shows the first enabled page, and the address ignores case', async () => {
+    const { updatedAt: _a, ...plain } = (await readPublic()).body as Enabled;
+    const { updatedAt: _b, ...addressed } = (await readPublic('status')).body as Enabled;
+    assert.deepEqual(plain, addressed);
+    assert.equal(((await readPublic('STATUS')).body as Enabled).title, 'Unser Status');
+  });
+
   test('entry keys are opaque and stable', async () => {
-    server.runtime.statusPage.invalidate();
-    const first = (await (await fetch(`${server.url}/api/public/status`)).json()) as Extract<PublicStatusResponse, { enabled: true }>;
-    server.runtime.statusPage.invalidate();
-    const second = (await (await fetch(`${server.url}/api/public/status`)).json()) as Extract<PublicStatusResponse, { enabled: true }>;
+    const first = (await readPublic('status')).body as Enabled;
+    const second = (await readPublic('status')).body as Enabled;
     const keys = first.groups.flatMap((group) => group.monitors.map((monitor) => monitor.key));
     assert.deepEqual(keys, second.groups.flatMap((group) => group.monitors.map((monitor) => monitor.key)));
     assert.equal(new Set(keys).size, keys.length);
@@ -1311,45 +1342,115 @@ describe('public status endpoint', () => {
   });
 
   test('days run oldest first, end today, and carry the daily uptime', async () => {
-    server.runtime.statusPage.invalidate();
-    const body = (await (await fetch(`${server.url}/api/public/status`)).json()) as Extract<PublicStatusResponse, { enabled: true }>;
+    const body = (await readPublic('status')).body as Enabled;
     const monitor = body.groups[1]?.monitors[0];
     const now = Date.now();
-    assert.equal(monitor?.days.at(-1)?.day, dayKey(now));
-    assert.equal(monitor?.days[0]?.day, dayKey(now, -89));
-    assert.equal(monitor?.days[10]?.uptime, null, 'null when no check ran that day');
-    assert.equal(monitor?.days.at(-1)?.uptime, 50);
-    assert.equal(monitor?.uptime90d, 50);
+    const midnight = new Date(now);
+    midnight.setHours(0, 0, 0, 0);
+    assert.equal(monitor?.bars.at(-1)?.start, midnight.getTime());
+    assert.ok((monitor?.bars.at(-1)?.end ?? 0) > now);
+    assert.equal(dayKey(monitor?.bars[0]?.start ?? 0), dayKey(now, -89));
+    assert.ok(monitor?.bars.every((bar, index) => index === 0 || bar.start === monitor.bars[index - 1]?.end), 'the days touch');
+    assert.equal(monitor?.bars[10]?.uptime, null, 'null when no check ran that day');
+    assert.equal(monitor?.bars.at(-1)?.uptime, 50);
+    assert.equal(monitor?.uptime, 50);
     assert.equal(monitor?.status, 'outage');
   });
 
-  test('the answer is cached for 30 s, and a config change takes effect at once', () => {
+  test('each range has its own bars', async () => {
+    const expected: [StatusPageInput['range'], number, number][] = [
+      ['24h', 24, 60 * 60_000],
+      ['7d', 28, 6 * 60 * 60_000],
+      ['30d', 30, 0],
+    ];
+    for (const [range, count, span] of expected) {
+      const slug = `zeitraum-${range}`;
+      const created = await admin.json<StatusPageConfig>('POST', '/api/status-pages', page({ slug, range, monitors: [{ monitorId: fixtures.tcp.id, publicName: 'DB', group: '' }] }));
+      assert.equal(created.status, 201);
+      assert.equal(created.body.range, range);
+      const body = (await readPublic(slug)).body as Enabled;
+      assert.equal(body.range, range);
+      const bars = body.groups[0]?.monitors[0]?.bars ?? [];
+      assert.equal(bars.length, count, range);
+      if (span) assert.ok(bars.every((bar) => bar.end - bar.start === span), range);
+      assert.ok(bars.at(-1)!.start <= Date.now() && bars.at(-1)!.end > Date.now(), `${range} ends with the current span`);
+      assert.equal(bars.at(-1)?.uptime, 50, `${range}: one up and one down check just now`);
+      assert.equal(body.groups[0]?.monitors[0]?.uptime, 50);
+      await admin.json('DELETE', `/api/status-pages/${created.body.id}`);
+    }
+  });
+
+  test('pages are separate: each has its own address, monitors and switch', async () => {
+    const other = await admin.json<StatusPageConfig>('POST', '/api/status-pages', page({ slug: 'homelab', title: 'HomeLab', enabled: false, monitors: [{ monitorId: fixtures.http.id, publicName: 'NAS', group: '' }] }));
+    assert.equal(other.status, 201);
+    assert.deepEqual((await readPublic('homelab')).body, { enabled: false }, 'a disabled page says no more than an unknown one');
+
+    const enabled = await admin.json<StatusPageConfig>('PUT', `/api/status-pages/${other.body.id}`, { ...page({ slug: 'homelab', title: 'HomeLab', monitors: other.body.monitors }) });
+    assert.equal(enabled.status, 200);
+    const homelab = (await readPublic('homelab')).body as Enabled;
+    assert.equal(homelab.title, 'HomeLab');
+    assert.deepEqual(homelab.groups.flatMap((group) => group.monitors.map((monitor) => monitor.name)), ['NAS']);
+    assert.equal(((await readPublic('status')).body as Enabled).title, 'Unser Status');
+
+    const list = await admin.json<StatusPageConfig[]>('GET', '/api/status-pages');
+    assert.deepEqual(list.body.map((entry) => entry.slug), ['status', 'homelab']);
+
+    assert.equal((await admin.json('DELETE', `/api/status-pages/${other.body.id}`)).status, 200);
+    assert.deepEqual((await readPublic('homelab')).body, { enabled: false });
+    assert.equal((await admin.json('DELETE', `/api/status-pages/${other.body.id}`)).status, 404);
+    assert.equal((await admin.json('GET', `/api/status-pages/${other.body.id}`)).status, 404);
+  });
+
+  test('an address is checked and must be free', async () => {
+    const taken = await admin.json('POST', '/api/status-pages', page({ slug: 'Status' }));
+    assert.equal(taken.status, 400);
+    assert.ok(taken.body.fields.slug);
+    for (const slug of ['', 'mit leerzeichen', 'umlaut-ä', '-vorne', 'hinten-', 'dop--pelt', 'a/b', 'x'.repeat(61)]) {
+      const response = await admin.json('POST', '/api/status-pages', page({ slug }));
+      assert.equal(response.status, 400, JSON.stringify(slug));
+      assert.ok(response.body.fields.slug, JSON.stringify(slug));
+    }
+    const upper = await admin.json<StatusPageConfig>('POST', '/api/status-pages', page({ slug: '  Gross-Klein ' }));
+    assert.equal(upper.body.slug, 'gross-klein', 'stored in lower case');
+    const same = await admin.json<StatusPageConfig>('PUT', `/api/status-pages/${upper.body.id}`, page({ slug: 'gross-klein', title: 'Neu' }));
+    assert.equal(same.status, 200, 'a page keeps its own address');
+    assert.equal((await admin.json('PUT', `/api/status-pages/${upper.body.id}`, page({ range: '1y' as never, slug: 'gross-klein' }))).status, 400);
+    await admin.json('DELETE', `/api/status-pages/${upper.body.id}`);
+    assert.equal((await admin.json('PUT', '/api/status-pages/gibt-es-nicht', page({ slug: 'neu' }))).status, 404);
+  });
+
+  test('the answer is cached for 30 s per page, and a change takes effect at once', async () => {
     let now = Date.now();
     const { db, monitors } = server.runtime;
     // A second service on the same database, with a clock under test control.
-    return import('./statuspage.ts').then(({ StatusPageService, PUBLIC_CACHE_MS }) => {
-      const service = new StatusPageService(db, monitors, () => now);
-      const first = service.getPublic() as Extract<PublicStatusResponse, { enabled: true }>;
-      assert.equal(service.getPublic(), first, 'same object from the cache');
-      now += PUBLIC_CACHE_MS - 1;
-      assert.equal(service.getPublic(), first);
-      now += 2;
-      assert.notEqual(service.getPublic(), first);
+    const { StatusPageService, PUBLIC_CACHE_MS } = await import('./statuspage.ts');
+    const service = new StatusPageService(db, monitors, () => now);
+    const first = service.getPublic('status');
+    assert.equal(service.getPublic('status'), first, 'same object from the cache');
+    now += PUBLIC_CACHE_MS - 1;
+    assert.equal(service.getPublic('status'), first);
+    now += 2;
+    assert.notEqual(service.getPublic('status'), first);
 
-      const cached = service.getPublic();
-      service.setConfig({ ...service.getConfig(), title: 'Neuer Titel' });
-      assert.notEqual(service.getPublic(), cached);
-    });
+    const cached = service.getPublic('status');
+    const config = service.get(mainId) as StatusPageConfig;
+    service.update(mainId, { ...config, title: 'Neuer Titel' });
+    assert.notEqual(service.getPublic('status'), cached);
+    service.update(mainId, config);
   });
 
-  test('a deleted monitor disappears from the page', async () => {
+  test('a deleted monitor disappears from every page', async () => {
+    const second = await admin.json<StatusPageConfig>('POST', '/api/status-pages', page({ slug: 'zweite', monitors: [{ monitorId: fixtures.push.id, publicName: 'Backup', group: '' }] }));
     assert.equal((await admin.json('DELETE', `/api/monitors/${fixtures.push.id}`)).status, 200);
-    const config = await admin.json('GET', '/api/status-page');
-    assert.equal(config.body.monitors.some((entry: { monitorId: string }) => entry.monitorId === fixtures.push.id), false);
+    for (const id of [mainId, second.body.id]) {
+      const config = await admin.json<StatusPageConfig>('GET', `/api/status-pages/${id}`);
+      assert.equal(config.body.monitors.some((entry) => entry.monitorId === fixtures.push.id), false);
+    }
+    await admin.json('DELETE', `/api/status-pages/${second.body.id}`);
   });
 
   test('saving refuses unknown and duplicate monitors', async () => {
-    const send = (monitors: unknown[]) => admin.json('PUT', '/api/status-page', { enabled: true, title: 'T', description: '', monitors });
+    const send = (monitors: unknown[]) => admin.json('PUT', `/api/status-pages/${mainId}`, { ...page(), monitors });
     const unknown = await send([{ monitorId: 'nein', publicName: 'X', group: '' }]);
     assert.equal(unknown.status, 400);
     assert.ok(unknown.body.fields['monitors.0.monitorId']);
@@ -1363,16 +1464,28 @@ describe('public status endpoint', () => {
     assert.equal(noName.status, 400);
   });
 
+  test('at most 50 pages', async () => {
+    const { MAX_STATUS_PAGES } = await import('./statuspage.ts');
+    const created: string[] = [];
+    while (server.runtime.statusPage.count() < MAX_STATUS_PAGES) {
+      created.push((await admin.json<StatusPageConfig>('POST', '/api/status-pages', page({ slug: `seite-${created.length}` }))).body.id);
+    }
+    const refused = await admin.json('POST', '/api/status-pages', page({ slug: 'eine-zu-viel' }));
+    assert.equal(refused.status, 400);
+    for (const id of created) await admin.json('DELETE', `/api/status-pages/${id}`);
+  });
+
   test('overall state: nothing shown, all paused, degraded', async () => {
     const { StatusPageService } = await import('./statuspage.ts');
     const { monitors, db } = server.runtime;
     const service = new StatusPageService(db, monitors);
-    const overall = (): string => (service.getPublic() as Extract<PublicStatusResponse, { enabled: true }>).overall;
+    const overall = (): string => (service.getPublic('status') as Enabled).overall;
+    const config = service.get(mainId) as StatusPageConfig;
 
-    service.setConfig({ enabled: true, title: 'T', description: '', monitors: [] });
+    service.update(mainId, { ...config, monitors: [] });
     assert.equal(overall(), 'unknown');
 
-    service.setConfig({ enabled: true, title: 'T', description: '', monitors: [{ monitorId: fixtures.http.id, publicName: 'A', group: '' }] });
+    service.update(mainId, { ...config, monitors: [{ monitorId: fixtures.http.id, publicName: 'A', group: '' }] });
     assert.equal(overall(), 'operational');
 
     monitors.pause(fixtures.http.id, Date.now());
@@ -1586,7 +1699,7 @@ describe('storage and config', () => {
     const mode = server.runtime.db.prepare('PRAGMA journal_mode').get() as { journal_mode: string };
     assert.equal(mode.journal_mode, 'wal');
     const version = server.runtime.db.prepare('PRAGMA user_version').get() as { user_version: number };
-    assert.equal(version.user_version, 2);
+    assert.equal(version.user_version, 3);
   });
 
   test('config defaults and validation', () => {

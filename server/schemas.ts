@@ -9,7 +9,7 @@ import type {
   MonitorTestInput,
   PasswordChangeInput,
   SetupInput,
-  StatusPageConfig,
+  StatusPageInput,
 } from '../shared/api.ts';
 import { isValidHost } from './checks/common.ts';
 import { parseAcceptedStatus } from './checks/http.ts';
@@ -204,8 +204,18 @@ export const channelInputSchema = z.object({
   config: z.discriminatedUnion('type', [telegramConfig, discordConfig, slackConfig, emailConfig], 'Bitte einen gültigen Kanaltyp wählen'),
 });
 
+export const STATUS_PAGE_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
 export const statusPageSchema = z.object({
+  slug: z
+    .string('Bitte eine Adresse angeben')
+    .trim()
+    .toLowerCase()
+    .min(1, 'Bitte eine Adresse angeben')
+    .max(60, 'Höchstens 60 Zeichen')
+    .regex(STATUS_PAGE_SLUG, 'Nur Kleinbuchstaben, Ziffern und einzelne Bindestriche, zum Beispiel homelab'),
   enabled: z.boolean(),
+  range: z.enum(['24h', '7d', '30d', '90d'], 'Bitte einen Zeitraum wählen'),
   title: z.string().trim().min(1, 'Bitte einen Titel angeben').max(100, 'Höchstens 100 Zeichen'),
   description: z.string().trim().max(500, 'Höchstens 500 Zeichen'),
   monitors: z
@@ -263,7 +273,7 @@ export type SchemaContract = [
   Assert<Assignable<z.output<typeof groupRenameSchema>, GroupRenameInput>>,
   Assert<Assignable<z.output<typeof monitorTestSchema>, MonitorTestInput>>,
   Assert<Assignable<z.output<typeof channelInputSchema>, ChannelInput>>,
-  Assert<Assignable<z.output<typeof statusPageSchema>, StatusPageConfig>>,
+  Assert<Assignable<z.output<typeof statusPageSchema>, StatusPageInput>>,
   Assert<Assignable<z.output<typeof setupSchema>, SetupInput>>,
   Assert<Assignable<z.output<typeof loginSchema>, LoginInput>>,
   Assert<Assignable<z.output<typeof passwordChangeSchema>, PasswordChangeInput>>,

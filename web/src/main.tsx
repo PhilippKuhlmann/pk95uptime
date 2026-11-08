@@ -5,7 +5,7 @@ import './styles/base.css';
 import { BootSkeleton } from './ui/BootSkeleton.tsx';
 
 // Two separate chunks: the public page must never pull in admin code or the animation library.
-const isPublicRoute = /^\/status\/?$/.test(window.location.pathname);
+const isPublicRoute = /^\/status(?:\/[^/]+)?\/?$/.test(window.location.pathname);
 const Page = isPublicRoute ? lazy(() => import('./public/PublicStatus.tsx')) : lazy(() => import('./admin/App.tsx'));
 
 const rootElement = document.getElementById('root');

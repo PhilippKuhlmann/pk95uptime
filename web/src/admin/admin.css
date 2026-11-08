@@ -2475,6 +2475,71 @@ body {
   min-height: 2.25rem;
 }
 
+.sp-page-row {
+  color: var(--label);
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .sp-page-row:hover {
+    text-decoration: none;
+    background: var(--fill-hover);
+  }
+}
+
+.sp-page-row:focus-visible {
+  outline-offset: -2px;
+}
+
+.sp-page-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.0625rem;
+  min-width: 0;
+}
+
+.sp-page-title {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.sp-page-meta {
+  color: var(--label-2);
+  font-size: var(--text-footnote);
+  overflow-wrap: anywhere;
+}
+
+.sp-page-unsaved {
+  color: var(--status-warn-text);
+}
+
+.sp-page-state {
+  flex: none;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--label-2);
+  font-size: var(--text-caption);
+  font-weight: 600;
+}
+
+.sp-page-state.is-public {
+  background: var(--status-up-tint);
+  color: var(--status-up-text);
+}
+
+.sp-range .segmented {
+  width: 100%;
+}
+
+.sp-conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
 .sp-available-name {
   flex: 1;
   min-width: 0;
@@ -2732,6 +2797,7 @@ body {
   .toast,
   .connection-notice,
   .chart-tooltip,
+  .sp-page-state,
   .skip-link,
   .search {
     border: 1px solid CanvasText;

@@ -4,7 +4,8 @@ export type Route =
   | { name: 'monitors' }
   | { name: 'monitor'; id: string }
   | { name: 'channels' }
-  | { name: 'status-page' }
+  | { name: 'status-pages' }
+  | { name: 'status-page'; id: string }
   | { name: 'settings' }
   | { name: 'not-found' };
 
@@ -27,7 +28,8 @@ export function parseRoute(pathname: string): Route {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
   if (path === '/') return { name: 'monitors' };
   if (path === '/channels') return { name: 'channels' };
-  if (path === '/status-page') return { name: 'status-page' };
+  // The single page of before lived here.
+  if (path === '/status-pages' || path === '/status-page') return { name: 'status-pages' };
   if (path === '/settings') return { name: 'settings' };
   const monitor = /^\/monitors\/([^/]+)$/.exec(path);
   if (monitor?.[1]) {
@@ -38,11 +40,23 @@ export function parseRoute(pathname: string): Route {
       return { name: 'not-found' };
     }
   }
+  const statusPage = /^\/status-pages\/([^/]+)$/.exec(path);
+  if (statusPage?.[1]) {
+    try {
+      return { name: 'status-page', id: decodeURIComponent(statusPage[1]) };
+    } catch {
+      return { name: 'not-found' };
+    }
+  }
   return { name: 'not-found' };
 }
 
 export function monitorPath(id: string): string {
   return `/monitors/${encodeURIComponent(id)}`;
+}
+
+export function statusPagePath(id: string): string {
+  return `/status-pages/${encodeURIComponent(id)}`;
 }
 
 let cachedPath = '';

@@ -224,20 +224,33 @@ export type StatusPageMonitorConfig = {
   group: string;
 };
 
-export type StatusPageConfig = {
+/** How far back the bars of a status page reach. */
+export type StatusPageRange = '24h' | '7d' | '30d' | '90d';
+
+/** Body of POST /api/status-pages and PUT /api/status-pages/:id. */
+export type StatusPageInput = {
+  /** The page lives at /status/<slug>. Lower case letters, digits and single hyphens, 1 to 60. */
+  slug: string;
   enabled: boolean;
   title: string;
   description: string;
+  range: StatusPageRange;
   /** Order in this array is the display order. */
   monitors: StatusPageMonitorConfig[];
 };
 
+export type StatusPageConfig = StatusPageInput & { id: string; createdAt: number };
+
 export type PublicStatus = 'operational' | 'degraded' | 'outage' | 'paused' | 'unknown';
 
-export type PublicDay = {
-  /** YYYY-MM-DD */
-  day: string;
-  /** Percent 0-100, null when no checks ran that day. */
+/**
+ * One bar: an hour or six hours for the short ranges, a calendar day of the server for the long
+ * ones. `end` is exclusive.
+ */
+export type PublicBar = {
+  start: number;
+  end: number;
+  /** Percent 0-100, null when no checks ran in this span. */
   uptime: number | null;
 };
 
@@ -246,14 +259,16 @@ export type PublicMonitor = {
   key: string;
   name: string;
   status: PublicStatus;
-  uptime90d: number | null;
-  /** Exactly 90 entries, oldest first. */
-  days: PublicDay[];
+  /** Uptime over the whole range of the page. */
+  uptime: number | null;
+  /** Oldest first: 24 hours, 28 six-hour spans, 30 days or 90 days. */
+  bars: PublicBar[];
 };
 
 /**
- * GET /api/public/status. This object is the entire public surface: it must never
- * contain URLs, hosts, ports, error messages, latencies or internal ids.
+ * GET /api/public/status/:slug, and GET /api/public/status for the first enabled page. This object
+ * is the entire public surface: it must never contain URLs, hosts, ports, error messages,
+ * latencies or internal ids. An unknown and a disabled page give the same answer.
  */
 export type PublicStatusResponse =
   | { enabled: false }
@@ -261,6 +276,7 @@ export type PublicStatusResponse =
       enabled: true;
       title: string;
       description: string;
+      range: StatusPageRange;
       overall: PublicStatus;
       updatedAt: number;
       groups: { name: string; monitors: PublicMonitor[] }[];

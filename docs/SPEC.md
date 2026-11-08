@@ -23,6 +23,7 @@ SQLite im WAL-Modus unter `DATA_DIR`, Datei mit Rechten 600. Migrationen über `
 - `monitors`: Einstellungen, Konfiguration als JSON, Laufzeitstatus (`status`, `status_since`, `consecutive_failures`, `last_*`, `cert_expires_at`, `last_cert_alert_days`), `push_token`, `group_name`.
 - Gruppen: `monitors.group_name`, leer heißt ohne Gruppe, kommt mit Migration 2, vorhandene Monitore sind danach ohne Gruppe. Eine eigene Tabelle gibt es nicht: Eine Gruppe besteht, solange ein Monitor sie nutzt. Höchstens 60 Zeichen, gekürzt um Leerraum am Rand, keine Steuer- und Formatzeichen und nichts Unsichtbares (Joiner nur innerhalb eines Emoji), und nicht nur aus Zeichen, die nichts zeichnen. Ein neuer Name, der sich nur in der Schreibweise von einer vorhandenen Gruppe unterscheidet, übernimmt deren Schreibweise. Die Gruppe ist reine Verwaltung und erscheint nicht in `PublicStatusResponse`; die Statusseite führt je Eintrag ihre eigene öffentliche Gruppe.
 - `heartbeats` (Index `monitor_id, at`): Rohdaten, älter als `RETENTION_DAYS` wird stündlich gelöscht.
+- `status_pages` (Migration 3): `id`, `slug` (eindeutig, ohne Groß/Klein), `enabled`, `title`, `description`, `period` (`24h|7d|30d|90d`), `monitors` (JSON wie `StatusPageMonitorConfig[]`), `created_at`. Die eine Seite von vorher wird zur Seite `status` mit 90 Tagen; ihre Zeile in `settings` bleibt für ältere Versionen stehen.
 - `daily_stats` (PK `monitor_id, day`): `up_checks`, `down_checks`, `latency_sum`, `latency_count`. Wird bei jedem Check per Upsert fortgeschrieben, bleibt 400 Tage und speist Uptime über 30 und 90 Tage sowie die Statusseite.
 - `incidents`: Abgeschlossene Vorfälle bleiben 400 Tage ab ihrem Ende und werden dann stündlich gelöscht. Ein offener Vorfall bleibt immer.
 - `channels`, `monitor_channels`, `users`, `sessions`, `settings`.
@@ -76,7 +77,7 @@ Beispieltexte: „🔴 Website ist ausgefallen: Statuscode 503“, „🟢 Websi
 Öffentlich:
 
 - `GET /api/health`: `{ ok, schedulerRunning }`
-- `GET /api/public/status`: `PublicStatusResponse`, 30 s Cache im Server, `Cache-Control: public, max-age=30`. Nur Felder aus dem Typ. Deaktiviert: `{ enabled: false }`.
+- `GET /api/public/status/:slug`: `PublicStatusResponse` der Seite mit dieser Adresse, `GET /api/public/status` die erste öffentliche Seite. 30 s Cache im Server je Seite, `Cache-Control: public, max-age=30`. Nur Felder aus dem Typ. Unbekannt oder deaktiviert: beides gleich `{ enabled: false }`.
 - `GET|POST /api/push/:token`
 - `GET /api/auth/state`, `POST /api/auth/setup`, `POST /api/auth/login`
 
@@ -91,7 +92,7 @@ Mit Sitzung:
 - `GET /api/monitors/:id/incidents?limit=50`: `Incident[]`
 - `GET|POST /api/channels`, `PUT|DELETE /api/channels/:id`, `POST /api/channels/:id/test`
 - `POST /api/channels/telegram/chats`: `TelegramChat[]`. Fragt `getUpdates` ohne `offset` und ohne `allowed_updates` ab, bestätigt also keine Updates und ändert nichts am Bot. Nimmt den eingegebenen Token oder den gespeicherten des Kanals.
-- `GET|PUT /api/status-page`
+- `GET|POST /api/status-pages`, `GET|PUT|DELETE /api/status-pages/:id`. Höchstens 50 Seiten. Die Adresse (`slug`) besteht aus Kleinbuchstaben, Ziffern und einzelnen Bindestrichen, höchstens 60 Zeichen, und ist eindeutig ohne Rücksicht auf Groß- und Kleinschreibung.
 - `GET /api/events`: SSE
 
 Validierung mit Zod. Fehler als `ApiError` mit deutschen Texten, `fields` für Formularfehler. Unbekannte Felder verwerfen.
@@ -116,7 +117,7 @@ Der Server steht öffentlich im Internet.
 
 Sprache Deutsch. Lies vor der Arbeit den Skill `apple-design` und vor dem Diagramm den Skill `dataviz`.
 
-Routen (History API): `/` Monitore, `/monitors/:id`, `/channels` („Mitteilungen“), `/status-page` („Statusseite“), `/settings` („Konto“), `/status` öffentliche Seite ohne Login. Dazu Anmeldung und Ersteinrichtung.
+Routen (History API): `/` Monitore, `/monitors/:id`, `/channels` („Mitteilungen“), `/status-pages` („Statusseiten“) und `/status-pages/:id`, `/settings` („Konto“), `/status/:slug` öffentliche Seite ohne Login, `/status` die erste öffentliche Seite. Dazu Anmeldung und Ersteinrichtung.
 
 **Grundsätze**
 
@@ -145,13 +146,13 @@ Routen (History API): `/` Monitore, `/monitors/:id`, `/channels` („Mitteilunge
 
 **Mitteilungen**: Kanäle als gruppierte Liste, mit Zustand („Zuletzt zugestellt vor 2 Std.“ oder sichtbarer Fehlertext), Testknopf, Formular je Typ mit kurzer Anleitung. Gesetzte Geheimnisse als „Gespeichert“ mit Ersetzen.
 
-**Statusseite (Verwaltung)**: Ein/Aus, Titel, Beschreibung, Monitore auswählen, mit öffentlichem Namen und Gruppe, sortieren. Beim Hinzufügen ist die öffentliche Gruppe mit der des Monitors vorbelegt und bleibt änderbar; öffentlich wird sie erst mit dem Sichern. Hinweis, dass der öffentliche Name das Ziel nicht verraten sollte. Link zur Seite.
+**Statusseiten (Verwaltung)**: Liste aller Seiten mit Adresse, Zeitraum, Zahl der Dienste und Zustand; „+“ legt eine ausgeschaltete Seite an. Je Seite: Ein/Aus, Titel, Adresse, Beschreibung, Zeitraum (24 Std. mit Stundenbalken, 7 Tage mit Sechs-Stunden-Balken, 30 oder 90 Tage mit Tagesbalken), Monitore auswählen, mit öffentlichem Namen und Gruppe, sortieren. Beim Hinzufügen ist die öffentliche Gruppe mit der des Monitors vorbelegt und bleibt änderbar; öffentlich wird sie erst mit dem Sichern. Hinweis, dass der öffentliche Name das Ziel nicht verraten sollte. Link zur Seite, Löschen. Es gibt einen Entwurf zur Zeit: Wer mit ungesicherten Änderungen eine andere Seite öffnet, wird gefragt.
 
-**Öffentliche Statusseite** (`/status`): zentriert, ruhig. Großer Gesamtzustand, Gruppen, je Dienst 90 Tagesbalken mit Tooltip (auch per Tastatur und Tippen), Uptime-Prozent, darunter jüngste Vorfälle. Lädt alle 60 s neu. Bei `enabled: false` freundlicher Hinweis. Eigener kleiner Code-Pfad (`React.lazy`), lädt nicht den Admin-Code.
+**Öffentliche Statusseite** (`/status/:slug`): zentriert, ruhig. Großer Gesamtzustand, Gruppen, je Dienst die Balken des gewählten Zeitraums mit Tooltip (auch per Tastatur und Tippen), Uptime-Prozent, darunter jüngste Vorfälle. Lädt alle 60 s neu. Bei `enabled: false` freundlicher Hinweis. Eigener kleiner Code-Pfad (`React.lazy`), lädt nicht den Admin-Code.
 
 **Zustände**: Lade-Skelette statt Spinner, Leerzustand mit klarer nächster Aktion, Fehler mit Erneut-Versuch. Bei getrennter SSE-Verbindung ein dezenter Hinweis „Verbindung unterbrochen, Daten evtl. veraltet“ und automatischer Neuaufbau mit anschließendem Nachladen. Zeiten als deutsche Relativangaben, per Tooltip absolut.
 
-**Bewusst nicht in Version 1**: mehrere Benutzer, mehrere Statusseiten, Wartungsfenster, Tags, Fremd-Importe.
+**Bewusst nicht in Version 1**: mehrere Benutzer, Wartungsfenster, Tags, Fremd-Importe.
 
 ## Auslieferung
 

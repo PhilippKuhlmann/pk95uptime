@@ -94,6 +94,56 @@ describe('migration to version 2', () => {
   });
 });
 
+
+describe('migration to version 3', () => {
+  function versionTwoDatabase(statusPage: string | null): string {
+    const dir = tempDir();
+    const db = new DatabaseSync(join(dir, 'uptime.db'));
+    db.exec(MIGRATIONS[0] as string);
+    db.exec(MIGRATIONS[1] as string);
+    db.exec('PRAGMA user_version = 2');
+    if (statusPage !== null) db.prepare(`INSERT INTO settings (key, value) VALUES ('status_page', ?)`).run(statusPage);
+    db.close();
+    return dir;
+  }
+
+  test('the single page of before becomes the page "status" with 90 days', () => {
+    const monitors = [{ monitorId: 'm1', publicName: 'Website', group: 'Dienste' }];
+    const db = openDatabase(versionTwoDatabase(JSON.stringify({ enabled: true, title: 'Mein Status', description: 'Hallo', monitors })));
+    try {
+      const rows = db.prepare('SELECT * FROM status_pages').all() as Record<string, unknown>[];
+      assert.equal(rows.length, 1);
+      const row = rows[0] as Record<string, unknown>;
+      assert.equal(row.slug, 'status');
+      assert.equal(row.enabled, 1);
+      assert.equal(row.title, 'Mein Status');
+      assert.equal(row.description, 'Hallo');
+      assert.equal(row.period, '90d');
+      assert.deepEqual(JSON.parse(row.monitors as string), monitors);
+      assert.ok((row.created_at as number) > 1_700_000_000_000);
+      // An older version started on this database still finds its page.
+      assert.ok(db.prepare("SELECT value FROM settings WHERE key = 'status_page'").get());
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a disabled page stays disabled, and without one there is none', () => {
+    const disabled = openDatabase(versionTwoDatabase('{"enabled":false,"title":"","description":"","monitors":[]}'));
+    try {
+      const row = disabled.prepare('SELECT enabled, title FROM status_pages').get() as { enabled: number; title: string };
+      assert.deepEqual({ ...row }, { enabled: 0, title: 'Status' });
+    } finally {
+      disabled.close();
+    }
+    const none = openDatabase(versionTwoDatabase(null));
+    try {
+      assert.equal((none.prepare('SELECT COUNT(*) AS n FROM status_pages').get() as { n: number }).n, 0);
+    } finally {
+      none.close();
+    }
+  });
+});
 describe('monitor group', () => {
   let server: TestServer;
   let admin: Client;

@@ -17,12 +17,14 @@ import type {
   PasswordChangeInput,
   SetupInput,
   StatusPageConfig,
+  StatusPageInput,
 } from '../../../shared/api.ts';
 import { request } from '../lib/http.ts';
 
 type Ok = { ok: true };
 const path = (id: string) => `/api/monitors/${encodeURIComponent(id)}`;
 const channelPath = (id: string) => `/api/channels/${encodeURIComponent(id)}`;
+const statusPagePath = (id: string) => `/api/status-pages/${encodeURIComponent(id)}`;
 
 export const api = {
   auth: {
@@ -56,8 +58,11 @@ export const api = {
     test: (id: string) => request<Channel>('POST', `${channelPath(id)}/test`),
     telegramChats: (body: TelegramChatsInput) => request<TelegramChat[]>('POST', '/api/channels/telegram/chats', { body }),
   },
-  statusPage: {
-    get: () => request<StatusPageConfig>('GET', '/api/status-page'),
-    save: (body: StatusPageConfig) => request<StatusPageConfig>('PUT', '/api/status-page', { body }),
+  statusPages: {
+    list: () => request<StatusPageConfig[]>('GET', '/api/status-pages'),
+    get: (id: string) => request<StatusPageConfig>('GET', statusPagePath(id)),
+    create: (body: StatusPageInput) => request<StatusPageConfig>('POST', '/api/status-pages', { body }),
+    update: (id: string, body: StatusPageInput) => request<StatusPageConfig>('PUT', statusPagePath(id), { body }),
+    remove: (id: string) => request<Ok>('DELETE', statusPagePath(id)),
   },
 };

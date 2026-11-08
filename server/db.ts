@@ -99,6 +99,29 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE monitors ADD COLUMN group_name TEXT NOT NULL DEFAULT '';
   `,
+  // Several status pages. The single page of before becomes the page "status"; its settings row
+  // stays, so an older version started on this database still finds it.
+  `
+  CREATE TABLE status_pages (
+    id TEXT PRIMARY KEY,
+    slug TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    enabled INTEGER NOT NULL DEFAULT 0,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    period TEXT NOT NULL DEFAULT '90d',
+    monitors TEXT NOT NULL DEFAULT '[]',
+    created_at INTEGER NOT NULL
+  );
+  INSERT INTO status_pages (id, slug, enabled, title, description, period, monitors, created_at)
+    SELECT lower(hex(randomblob(16))), 'status',
+      CASE WHEN json_extract(value, '$.enabled') THEN 1 ELSE 0 END,
+      COALESCE(NULLIF(json_extract(value, '$.title'), ''), 'Status'),
+      COALESCE(json_extract(value, '$.description'), ''),
+      '90d',
+      COALESCE(json_extract(value, '$.monitors'), '[]'),
+      CAST(unixepoch('subsec') * 1000 AS INTEGER)
+    FROM settings WHERE key = 'status_page' AND json_valid(value);
+  `,
 ];
 
 export function transaction<T>(db: DatabaseSync, fn: () => T): T {

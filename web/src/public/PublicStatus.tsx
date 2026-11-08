@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import type { MonitorStatus, PublicDay, PublicMonitor, PublicStatus, PublicStatusResponse } from '../../../shared/api.ts';
-import { formatAbsolute, formatDayKey, formatDuration, formatPercent, formatSpanDative } from '../lib/format.ts';
+import type { MonitorStatus, PublicBar, PublicMonitor, PublicStatus, PublicStatusResponse, StatusPageRange } from '../../../shared/api.ts';
+import { formatAbsolute, formatDuration, formatPercent, formatSpan, formatSpanDative } from '../lib/format.ts';
 import { errorMessage, request } from '../lib/http.ts';
 import { useNow } from '../lib/hooks.ts';
 import { RelTime } from '../ui/RelTime.tsx';
@@ -8,6 +8,14 @@ import { StatusSymbol, statusTone } from '../ui/StatusSymbol.tsx';
 import './public.css';
 
 const REFRESH_MS = 60_000;
+
+/** "in den letzten …" */
+const RANGE_DATIVE: Record<StatusPageRange, string> = { '24h': '24 Stunden', '7d': '7 Tagen', '30d': '30 Tagen', '90d': '90 Tagen' };
+
+/** The address of this page: /status/homelab, or plain /status for the first public page. */
+function slugFromPath(pathname: string): string | null {
+  return /^\/status\/([^/]+)\/?$/.exec(pathname)?.[1] ?? null;
+}
 const MAX_INCIDENTS = 8;
 
 const OVERALL_TEXT: Record<PublicStatus, string> = {
@@ -57,12 +65,12 @@ const GRADE_TEXT: Record<DayGrade, string> = {
   bad: 'Ausfall',
 };
 
-function DayBars({ service }: { service: PublicMonitor }) {
+function Bars({ service, range }: { service: PublicMonitor; range: StatusPageRange }) {
   const [active, setActive] = useState<number | null>(null);
-  const [focusIndex, setFocusIndex] = useState(service.days.length - 1);
+  const [focusIndex, setFocusIndex] = useState(service.bars.length - 1);
   const trackRef = useRef<HTMLDivElement>(null);
   const tooltipId = useId();
-  const days = service.days;
+  const days = service.bars;
 
   const indexFromPointer = (clientX: number): number => {
     const track = trackRef.current;
@@ -110,7 +118,7 @@ function DayBars({ service }: { service: PublicMonitor }) {
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [hasActive]);
 
-  const activeDay: PublicDay | null = active === null ? null : (days[active] ?? null);
+  const activeDay: PublicBar | null = active === null ? null : (days[active] ?? null);
   const tooltipLeft = active === null ? 50 : ((active + 0.5) / days.length) * 100;
 
   return (
@@ -119,7 +127,7 @@ function DayBars({ service }: { service: PublicMonitor }) {
         ref={trackRef}
         className="days-track"
         role="group"
-        aria-label={`Verfügbarkeit von ${service.name} in den letzten 90 Tagen`}
+        aria-label={`Verfügbarkeit von ${service.name} in den letzten ${RANGE_DATIVE[range]}`}
         onPointerDown={onPointer}
         onPointerMove={onPointer}
         onPointerLeave={(event) => {
@@ -136,11 +144,11 @@ function DayBars({ service }: { service: PublicMonitor }) {
           const grade = gradeDay(day.uptime);
           return (
             <button
-              key={day.day}
+              key={day.start}
               type="button"
               className={`day day-${grade}${active === index ? ' is-active' : ''}`}
               tabIndex={index === focusIndex ? 0 : -1}
-              aria-label={`${formatDayKey(day.day)}: ${GRADE_TEXT[grade]}${day.uptime === null ? '' : `, ${formatPercent(day.uptime)} Uptime`}`}
+              aria-label={`${formatSpan(day.start, day.end)}: ${GRADE_TEXT[grade]}${day.uptime === null ? '' : `, ${formatPercent(day.uptime)} Uptime`}`}
               aria-describedby={active === index ? tooltipId : undefined}
               onFocus={() => {
                 setFocusIndex(index);
@@ -159,14 +167,14 @@ function DayBars({ service }: { service: PublicMonitor }) {
           style={{ left: `${tooltipLeft}%` }}
         >
           <strong className="tabular">{activeDay.uptime === null ? 'Keine Messwerte' : formatPercent(activeDay.uptime)}</strong>
-          <span>{formatDayKey(activeDay.day)}</span>
+          <span>{formatSpan(activeDay.start, activeDay.end)}</span>
         </div>
       )}
     </div>
   );
 }
 
-function Service({ service }: { service: PublicMonitor }) {
+function Service({ service, range }: { service: PublicMonitor; range: StatusPageRange }) {
   const status = asMonitorStatus(service.status);
   return (
     <li className="service">
@@ -177,11 +185,11 @@ function Service({ service }: { service: PublicMonitor }) {
           {SERVICE_TEXT[service.status]}
         </span>
       </div>
-      <DayBars service={service} />
+      <Bars service={service} range={range} />
       <div className="service-foot">
-        <span>Vor 90 Tagen</span>
-        <span className="tabular">{service.uptime90d === null ? 'Noch keine Daten' : `${formatPercent(service.uptime90d)} Uptime`}</span>
-        <span>Heute</span>
+        <span>Vor {RANGE_DATIVE[range]}</span>
+        <span className="tabular">{service.uptime === null ? 'Noch keine Daten' : `${formatPercent(service.uptime)} Uptime`}</span>
+        <span>{range === '24h' || range === '7d' ? 'Jetzt' : 'Heute'}</span>
       </div>
     </li>
   );
@@ -195,7 +203,7 @@ function Legend() {
     { grade: 'none', label: 'Keine Messwerte' },
   ];
   return (
-    <ul className="legend" aria-label="Legende der Tagesbalken">
+    <ul className="legend" aria-label="Legende der Balken">
       {items.map((item) => (
         <li key={item.grade}>
           <span className={`legend-key day-${item.grade}`} aria-hidden="true" />
@@ -250,7 +258,8 @@ export default function PublicStatusPage() {
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
-      const next = await request<PublicStatusResponse>('GET', '/api/public/status', { signal });
+      const slug = slugFromPath(window.location.pathname);
+      const next = await request<PublicStatusResponse>('GET', slug ? `/api/public/status/${slug}` : '/api/public/status', { signal });
       setData(next);
       setError(null);
     } catch (cause) {
@@ -284,7 +293,7 @@ export default function PublicStatusPage() {
   }
   if (!data) return <Skeleton />;
   if (!data.enabled) {
-    return <Message title="Keine öffentliche Statusseite" text="Für diese Instanz ist gerade keine Statusseite freigegeben." />;
+    return <Message title="Keine öffentliche Statusseite" text="Unter dieser Adresse ist gerade keine Statusseite freigegeben." />;
   }
 
   const overall = asMonitorStatus(data.overall);
@@ -321,7 +330,7 @@ export default function PublicStatusPage() {
             {group.name && <h2>{group.name}</h2>}
             <ul className="public-card">
               {group.monitors.map((service) => (
-                <Service key={service.key} service={service} />
+                <Service key={service.key} service={service} range={data.range} />
               ))}
             </ul>
           </section>
