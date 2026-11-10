@@ -12,7 +12,7 @@ import { ChannelValidationError, type ChannelStore } from './channels.ts';
 import { runChecker } from './checks/index.ts';
 import type { Checker } from './checks/common.ts';
 import type { Config } from './config.ts';
-import { bearerMatches, manifest } from './core.ts';
+import { APP_VERSION, bearerMatches, manifest } from './core.ts';
 import type { MonitorConfig, TelegramChat } from '../shared/api.ts';
 import type { BusEvent, EventBus } from './events.ts';
 import { clean } from './format.ts';
@@ -336,12 +336,12 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
 
   // ── Public ───────────────────────────────────────────────────────────
 
-  const health = (c: Ctx): Response => {
+  const health = (c: Ctx, extra: Record<string, unknown> = {}): Response => {
     const ok = deps.healthy ? deps.healthy() : true;
     const schedulerRunning = scheduler.running;
-    return c.json({ ok: ok && schedulerRunning, schedulerRunning }, ok && schedulerRunning ? 200 : 503);
+    return c.json({ ok: ok && schedulerRunning, schedulerRunning, ...extra }, ok && schedulerRunning ? 200 : 503);
   };
-  app.get('/api/health', health);
+  app.get('/api/health', (c) => health(c));
 
   app.get('/api/public/status', (c) => {
     c.header('Cache-Control', 'public, max-age=30');
@@ -720,7 +720,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
 
   app.get('/core/health', (c) => {
     if (!config.core) throw new HttpError(404, 'Diese Instanz läuft nicht unter PK95 Core');
-    return health(c);
+    // Only here, not on the public /api/health: Core reads the running version after an update.
+    return health(c, { version: APP_VERSION });
   });
 
   app.get('/core/manifest', (c) => {

@@ -6,7 +6,7 @@ import { describe, test } from 'node:test';
 import type { MonitorConfig } from '../shared/api.ts';
 import type { Checker } from './checks/common.ts';
 import { loadConfig } from './config.ts';
-import { alertEvent, APP_VERSION, CoreEvents, type CoreEvent } from './core.ts';
+import { alertEvent, APP_VERSION, appVersion, CoreEvents, type CoreEvent } from './core.ts';
 import type { MonitorRow } from './monitors.ts';
 import { atEnd, Client, listen, monitorInput, startServer, tempDir, waitFor } from './test-helpers.ts';
 
@@ -61,12 +61,28 @@ describe('core mode configuration', () => {
   });
 });
 
+describe('app version', () => {
+  const fromPackage = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+
+  test('comes from APP_VERSION in the image', () => {
+    assert.equal(appVersion({ APP_VERSION: '1.2.3' }), '1.2.3');
+    assert.equal(appVersion({ APP_VERSION: ' v1.2.3 ' }), '1.2.3');
+  });
+
+  test('falls back to package.json without APP_VERSION', () => {
+    assert.equal(appVersion({}), fromPackage);
+    assert.equal(appVersion({ APP_VERSION: '' }), fromPackage);
+  });
+});
+
 describe('core endpoints', () => {
   test('health is open, manifest and backup need the service token', async () => {
     const server = await coreServer();
     const client = new Client(server.url);
 
-    assert.equal((await client.request('GET', '/core/health')).status, 200);
+    const health = await client.json('GET', '/core/health');
+    assert.equal(health.status, 200);
+    assert.equal(health.body.version, APP_VERSION);
     assert.equal((await client.request('GET', '/core/manifest')).status, 401);
     assert.equal((await client.request('GET', '/core/manifest', undefined, { Authorization: 'Bearer falsch' })).status, 401);
 

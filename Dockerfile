@@ -21,7 +21,12 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+# The release version (from the tag v1.2.3, see .github/workflows/image.yml). The app reports it
+# to PK95 Core in /core/manifest and /core/health; empty means the version in package.json.
+ARG VERSION=""
+LABEL org.opencontainers.image.version=$VERSION
 ENV NODE_ENV=production \
+    APP_VERSION=$VERSION \
     DATA_DIR=/data \
     HOST=0.0.0.0 \
     PORT=3001

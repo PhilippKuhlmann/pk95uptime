@@ -169,6 +169,20 @@ PK95 Core startet Uptime als Container `pk95-uptime` (Image `ghcr.io/philippkuhl
 
 Ohne `PK95_CORE_MODE` läuft Uptime wie bisher eigenständig.
 
+### Releases
+
+Core zieht das Tag `latest` und zeigt die Version aus `/core/manifest` und `/core/health` an. `latest` entsteht nur aus
+einem Release-Tag:
+
+```sh
+git tag v1.2.3 && git push origin v1.2.3
+```
+
+Der Workflow baut daraus `latest`, `1.2.3`, `1.2` und `sha-…`. Die Version steht im Image als `APP_VERSION` und im Label
+`org.opencontainers.image.version`. Ein Push auf `main` erzeugt nur `main` und `sha-…`. Diese Builds melden die
+letzte Release-Version. Vor dem ersten Release ist das die Version aus `package.json`. Ohne `APP_VERSION`, etwa lokal,
+gilt ebenfalls die Version aus `package.json`.
+
 ## Lokale Entwicklung
 
 Voraussetzung ist Node 26.

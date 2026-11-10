@@ -12,7 +12,17 @@ import type { Alert } from './state.ts';
 
 export const PROTOCOL = 1;
 
-export const APP_VERSION: string = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
+/**
+ * The version Core shows and compares: APP_VERSION from the image (set from the release tag at
+ * build time), otherwise the version in package.json, for example in local development.
+ */
+export function appVersion(env: NodeJS.ProcessEnv = process.env): string {
+  const fromImage = env.APP_VERSION?.trim().replace(/^v/, '');
+  if (fromImage) return fromImage;
+  return (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
+}
+
+export const APP_VERSION: string = appVersion();
 
 export type Manifest = {
   id: string;
