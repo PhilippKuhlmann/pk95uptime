@@ -2,6 +2,11 @@ import { resolve } from 'node:path';
 
 export type Config = {
   port: number;
+  /**
+   * Second port that serves only the public status pages (PUBLIC_PORT). Null: off. Everything
+   * else, admin, API, push and PK95 Core's endpoints, stays on `port` only.
+   */
+  publicPort: number | null;
   host: string;
   dataDir: string;
   /** Normalised without trailing slash. Null when PUBLIC_URL is not set. */
@@ -60,8 +65,12 @@ function parsePublicUrl(raw: string | undefined): string | null {
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const publicUrl = parsePublicUrl(env.PUBLIC_URL);
+  const port = parseIntInRange('PORT', env.PORT, 3001, 0, 65535);
+  const publicPort = env.PUBLIC_PORT ? parseIntInRange('PUBLIC_PORT', env.PUBLIC_PORT, 0, 1, 65535) : null;
+  if (publicPort !== null && publicPort === port) throw new Error('PUBLIC_PORT must differ from PORT');
   return {
-    port: parseIntInRange('PORT', env.PORT, 3001, 0, 65535),
+    port,
+    publicPort,
     host: env.HOST || '0.0.0.0',
     dataDir: resolve(env.DATA_DIR || './data'),
     publicUrl,

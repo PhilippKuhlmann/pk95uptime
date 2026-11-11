@@ -14,7 +14,7 @@ Der Vertrag zwischen Server und Oberfläche steht in `shared/api.ts`. Bei einem 
 
 ## Konfiguration (Umgebungsvariablen)
 
-`PORT` (3001), `HOST` (0.0.0.0), `DATA_DIR` (./data), `PUBLIC_URL` (für Push-URLs und Cookie-`Secure`; `https://…` setzt `Secure`), `TRUST_PROXY` (`1` wertet `X-Forwarded-For` aus, sonst nie), `RETENTION_DAYS` (30, Rohdaten), `TZ` (bestimmt Tagesgrenzen).
+`PORT` (3001), `PUBLIC_PORT` (leer = aus, siehe „Öffentlicher Port“), `HOST` (0.0.0.0), `DATA_DIR` (./data), `PUBLIC_URL` (für Push-URLs und Cookie-`Secure`; `https://…` setzt `Secure`), `TRUST_PROXY` (`1` wertet `X-Forwarded-For` aus, sonst nie), `RETENTION_DAYS` (30, Rohdaten), `TZ` (bestimmt Tagesgrenzen).
 
 ## Datenhaltung
 
@@ -105,6 +105,19 @@ Mit Sitzung:
 
 Validierung mit Zod. Fehler als `ApiError` mit deutschen Texten, `fields` für Formularfehler. Unbekannte Felder verwerfen.
 
+## Öffentlicher Port
+
+Mit `PUBLIC_PORT` (z. B. 3002) öffnet der Server einen zweiten Listener auf `HOST`, der nur die öffentlichen Statusseiten ausliefert. Er ist für einen Proxy auf eigener Domain gedacht, etwa `https://status.example.org/status/<slug>`. `PORT` bleibt für Verwaltung, API, Push und PK95 Core zuständig und muss nicht öffentlich sein. Gleiche Ports sind ein Startfehler.
+
+- **Allow-Liste** (`server/public-port.ts`) vor der vollständigen App: Nur `GET` und `HEAD` auf diese Pfade erreichen die App. Alles andere beantwortet der Port mit `404 Nicht gefunden`, ohne die App zu berühren, auch mit gültiger Sitzung oder Core-Token. Eine später hinzugefügte Route bleibt so von selbst außen vor.
+  - `/status`, `/status/<slug>` (Slug `[A-Za-z0-9-]{1,60}`, optional mit `/` am Ende): `index.html`
+  - `/api/public/status`, `/api/public/status/<slug>`
+  - `/favicon.svg`
+  - Die Dateien unter `/assets/`, die der Einstieg und `src/public/PublicStatus.tsx` statisch importieren, laut `dist/web/.vite/manifest.json`, mit ihren CSS-Dateien. Den Admin-Chunk liefert der Port nicht aus. Fehlt das Manifest, liefert er keine Dateien und schreibt eine Warnung ins Log.
+- **Gesperrt** sind damit unter anderem `/`, die Admin-Routen der Oberfläche, `/api/health`, `/api/auth/*`, `/api/monitors*`, `/api/channels*`, `/api/status-pages*`, `/api/events`, `/api/push/*` und `/core/*`. Pfade, die erst nach dem Auflösen von `..` oder `%2e` woandershin führen, prüft die Liste nach dem Parsen der URL, also auf demselben Pfad, den Hono routet.
+- `TRUST_PROXY` und `PUBLIC_URL` braucht der öffentliche Port nicht. Er wertet keine Client-Adresse aus, setzt keine Cookies, nimmt keine mutierenden Anfragen an, und die Seite lädt alles über relative Pfade. Beide gelten weiter nur für `PORT`: `PUBLIC_URL` ist die Basis der Push-URLs und darf deshalb nicht auf die Statusdomain zeigen, denn dort antwortet `/api/push/*` mit 404.
+- Die Basis-URL der Statusseiten kennt Uptime nicht und braucht sie nicht. Wer die Links baut, etwa PK95 Core, nimmt seine eigene Domain und die `slug` der freigegebenen Seiten aus `GET /api/status-pages`.
+
 ## Sicherheit
 
 Der Server steht öffentlich im Internet.
@@ -164,7 +177,7 @@ Routen (History API): `/` Monitore, `/monitors/:id`, `/channels` („Mitteilunge
 
 ## Auslieferung
 
-`Dockerfile` (mehrstufig, Node 26 slim, `iputils-ping`, läuft als Nicht-root, `HEALTHCHECK` auf `/api/health`), `docker-compose.yml` (App plus Caddy für automatisches HTTPS, benanntes Volume, `cap_add: NET_RAW`, nur Caddy veröffentlicht Ports), `Caddyfile` mit `{$DOMAIN}`, `.env.example`, `.dockerignore`.
+`Dockerfile` (mehrstufig, Node 26 slim, `iputils-ping`, läuft als Nicht-root, `HEALTHCHECK` auf `/api/health` über `PORT`, `EXPOSE 3001 3002`), `docker-compose.yml` (App plus Caddy für automatisches HTTPS, benanntes Volume, `cap_add: NET_RAW`, nur Caddy veröffentlicht Ports), `Caddyfile` mit `{$DOMAIN}`, `.env.example`, `.dockerignore`.
 
 Ohne Docker, hinter einem vorhandenen Reverse Proxy: `deploy/deploy.sh` überträgt den aktuellen Commit per SSH, `deploy/remote-install.sh` baut auf dem Server, tauscht die Version und stellt bei fehlgeschlagener Gesundheitsprüfung die vorige wieder her. Dazu `deploy/uptime.service` (gehärteter systemd-Dienst, Ping über ICMP-Datagramm-Sockets) und `deploy/uptime.env.example`. Node liegt getrennt in `/opt/uptime-node`.
 

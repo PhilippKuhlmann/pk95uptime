@@ -10,6 +10,7 @@ import { after } from 'node:test';
 import { serve } from '@hono/node-server';
 import type { MonitorConfig, MonitorInput } from '../shared/api.ts';
 import type { Config } from './config.ts';
+import { publicFetch } from './public-port.ts';
 import { createRuntime, type Runtime, type RuntimeOverrides } from './runtime.ts';
 
 const cleanups: (() => unknown)[] = [];
@@ -35,6 +36,7 @@ export function tempDir(): string {
 export function testConfig(overrides: Partial<Config> = {}): Config {
   return {
     port: 0,
+    publicPort: null,
     host: '127.0.0.1',
     dataDir: tempDir(),
     publicUrl: null,
@@ -82,30 +84,37 @@ export function listen(server: NetServer): Promise<number> {
 export type TestServer = {
   url: string;
   port: number;
+  /** The public port (PUBLIC_PORT), only with `publicPort: true`. */
+  publicUrl: string | null;
   runtime: Runtime;
   close: () => Promise<void>;
 };
 
 export async function startServer(
-  options: { config?: Partial<Config>; overrides?: RuntimeOverrides; startScheduler?: boolean } = {},
+  options: { config?: Partial<Config>; overrides?: RuntimeOverrides; startScheduler?: boolean; publicPort?: boolean } = {},
 ): Promise<TestServer> {
   const runtime = createRuntime(testConfig(options.config), options.overrides);
   if (options.startScheduler !== false) runtime.start();
-  const server = await new Promise<Server>((resolve) => {
-    const instance = serve({ fetch: runtime.app.fetch, port: 0, hostname: '127.0.0.1' }, () => resolve(instance as Server));
-  });
+  const listen = (fetch: Parameters<typeof serve>[0]['fetch']): Promise<Server> =>
+    new Promise<Server>((resolve) => {
+      const instance = serve({ fetch, port: 0, hostname: '127.0.0.1' }, () => resolve(instance as Server));
+    });
+  const server = await listen(runtime.app.fetch);
+  const publicServer = options.publicPort ? await listen(publicFetch(runtime.app, runtime.config.webRoot)) : null;
+  const servers = publicServer ? [server, publicServer] : [server];
   const port = (server.address() as AddressInfo).port;
   let closed = false;
   const close = async (): Promise<void> => {
     if (closed) return;
     closed = true;
-    const done = new Promise((resolve) => server.close(resolve));
+    const done = Promise.all(servers.map((s) => new Promise((resolve) => s.close(resolve))));
     await runtime.stop();
-    server.closeAllConnections();
+    for (const s of servers) s.closeAllConnections();
     await done;
   };
   atEnd(close);
-  return { url: `http://127.0.0.1:${port}`, port, runtime, close };
+  const publicUrl = publicServer ? `http://127.0.0.1:${(publicServer.address() as AddressInfo).port}` : null;
+  return { url: `http://127.0.0.1:${port}`, port, publicUrl, runtime, close };
 }
 
 /** Minimal API client with a cookie jar and the headers the CSRF check expects. */

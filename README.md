@@ -150,6 +150,7 @@ Bleibt das Signal länger als Intervall plus Kulanzzeit aus, gilt der Monitor al
 | `PORT` | `3001` | Port des Servers |
 | `HOST` | `0.0.0.0` | Adresse, an die der Server bindet |
 | `DATA_DIR` | `./data` | Ablage der SQLite-Datenbank |
+| `PUBLIC_PORT` | | Zweiter Port nur für die öffentlichen Statusseiten, z. B. `3002`. Leer heißt aus. Siehe „Statusseiten auf eigener Domain“ |
 | `PUBLIC_URL` | | Öffentliche URL, für Push-URLs. Mit `https://` erhalten Cookies das Attribut `Secure` |
 | `TRUST_PROXY` | | `1` wertet `X-Forwarded-For` aus. Nur hinter einem eigenen Proxy setzen, sonst lässt sich das Rate-Limit umgehen |
 | `RETENTION_DAYS` | `30` | Aufbewahrung der Rohdaten in Tagen |
@@ -168,6 +169,22 @@ PK95 Core startet Uptime als Container `pk95-uptime` (Image `ghcr.io/philippkuhl
 - `/core/health`, `/core/manifest` und `/core/backup/prepare` erfüllen das App-Protokoll v1 von PK95 Core.
 
 Ohne `PK95_CORE_MODE` läuft Uptime wie bisher eigenständig.
+
+### Statusseiten auf eigener Domain
+
+Unter Core ist `PORT` (3001) nur im Docker-Netz erreichbar. Für die öffentlichen Statusseiten setzt Core `PUBLIC_PORT=3002`
+und leitet die Statusdomain dorthin weiter, etwa `https://status.example.de` → `http://pk95-uptime:3002`.
+Die Seiten liegen dann unter `https://status.example.de/status/<slug>`.
+
+- Port 3002 liefert nur `/status`, `/status/<slug>`, `GET /api/public/status[/<slug>]` und die Dateien der öffentlichen
+  Seite. Alles andere beantwortet er mit 404: Verwaltung, `/api/*`, Push, Anmeldung, Live-Stream und `/core/*`.
+  Port 3001 darf nie öffentlich werden.
+- `TRUST_PROXY` und `PUBLIC_URL` sind für Port 3002 nicht nötig. `PUBLIC_URL` bleibt die Basis der Push-URLs und darf nicht
+  auf die Statusdomain zeigen, dort gibt es keine Push-URLs.
+- Die Links baut Core aus seiner Statusdomain und der `slug` der freigegebenen Seiten aus `GET /api/status-pages`.
+  Uptime meldet dafür keine eigene Basis-URL.
+
+Eigenständig geht das genauso: `PUBLIC_PORT=3002` setzen und nur diesen Port über den Proxy veröffentlichen.
 
 ### Releases
 
