@@ -85,10 +85,18 @@ Mit Sitzung:
 
 - `POST /api/auth/logout`, `POST /api/auth/password`
 - `GET|POST /api/monitors`, `GET|PUT|DELETE /api/monitors/:id`
+- `GET /api/monitors` liefert `MonitorListItem[]`: `MonitorSummary` plus `bars24h`, die Statusbalken der letzten 24 Stunden.
+  - Es sind immer 48 Abschnitte (`StatusBar { at, end, up, warn, down }`) zu je 30 Minuten, ältester zuerst. Sie beginnen bei Vielfachen von 30 Minuten seit der Epoche. Der letzte Abschnitt enthält den Zeitpunkt der Anfrage und läuft noch.
+  - Gezählt werden Checks mit `at <= t < end`, getrennt nach `up`, `warn` und `down`. `pending` zählt nicht.
+  - Abschnitte ohne Checks, etwa vor dem Anlegen, in einer Pause oder bei einer Lücke, haben überall 0. Die Oberfläche zeichnet sie grau.
+  - Alle Monitore kommen aus einer Abfrage (`GROUP BY monitor_id, bucket`). Die Balken stehen nur in der Liste, nicht in `GET /api/monitors/:id` und nicht in den SSE-Ereignissen `monitor`.
+  - 30 Minuten statt einer Stunde: Bei 60 s Intervall liegen etwa 30 Checks in einem Abschnitt, und ein kurzer Ausfall bleibt sichtbar.
 - `POST /api/monitors/test` (Route vor `:id` registrieren)
 - `POST /api/monitors/groups/rename` mit `{ from, to }` (Route vor `:id` registrieren): benennt um, ein vorhandener Name führt die Gruppen zusammen, `to: ""` nimmt den Monitoren die Gruppe. `from: ""` wird abgelehnt, eine unbekannte Gruppe ergibt 404. Ändert nur die Gruppe, nicht den Laufzeitstatus. Je geändertem Monitor ein SSE-Ereignis `monitor`.
 - `POST /api/monitors/:id/pause`, `/resume`, `/check-now`
-- `GET /api/monitors/:id/history?range=1h|24h|7d|30d`: `HistoryPoint[]`
+- `GET /api/monitors/:id/history?range=1h|24h|7d|30d`: `HistoryPoint[]` mit `{ at, avgMs, minMs, maxMs, up, warn, down }`.
+  - `up` zählt `warn` mit, wie vor dem Feld `warn`. Wer Gelb getrennt zeichnet, nimmt `up - warn` für Grün und `warn` für Gelb.
+  - `pending` zählt nicht.
 - `GET /api/monitors/:id/incidents?limit=50`: `Incident[]`
 - `GET|POST /api/channels`, `PUT|DELETE /api/channels/:id`, `POST /api/channels/:id/test`
 - `POST /api/channels/telegram/chats`: `TelegramChat[]`. Fragt `getUpdates` ohne `offset` und ohne `allowed_updates` ab, bestätigt also keine Updates und ändert nichts am Bot. Nimmt den eingegebenen Token oder den gespeicherten des Kanals.

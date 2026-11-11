@@ -6,7 +6,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
-import type { ApiError, AuthState, Channel, GroupRenameResult, MonitorDetail, MonitorInput, MonitorSummary, MonitorTestInput, StatusPageConfig, StatusPageInput } from '../shared/api.ts';
+import type { ApiError, AuthState, Channel, GroupRenameResult, MonitorDetail, MonitorInput, MonitorListItem, MonitorSummary, MonitorTestInput, StatusPageConfig, StatusPageInput } from '../shared/api.ts';
 import { SESSION_COOKIE, SESSION_TTL_MS, type AuthService, type Session } from './auth.ts';
 import { ChannelValidationError, type ChannelStore } from './channels.ts';
 import { runChecker } from './checks/index.ts';
@@ -17,7 +17,7 @@ import type { MonitorConfig, TelegramChat } from '../shared/api.ts';
 import type { BusEvent, EventBus } from './events.ts';
 import { clean } from './format.ts';
 import { log } from './log.ts';
-import type { MonitorRow, MonitorStore } from './monitors.ts';
+import { emptyStatusBars, type MonitorRow, type MonitorStore } from './monitors.ts';
 import { testMessage } from './notify/messages.ts';
 import type { Notifier } from './notify/index.ts';
 import { DeliveryError } from './notify/senders.ts';
@@ -448,7 +448,10 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
 
   app.get('/api/monitors', (c) => {
     const at = now();
-    return c.json<MonitorSummary[]>(monitors.list().map((row) => monitors.summary(row, at)));
+    const bars = monitors.statusBars(at);
+    return c.json<MonitorListItem[]>(
+      monitors.list().map((row) => ({ ...monitors.summary(row, at), bars24h: bars.get(row.id) ?? emptyStatusBars(at) })),
+    );
   });
 
   app.post('/api/monitors', async (c) => {

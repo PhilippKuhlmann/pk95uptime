@@ -12,6 +12,7 @@ import type {
   MonitorStatus,
   MonitorSummary,
   MonitorType,
+  StatusBar,
 } from '../shared/api.ts';
 import { transaction } from './db.ts';
 import { DAY_MS, dayKey, percent } from './format.ts';
@@ -54,6 +55,14 @@ const RANGE_MS: Record<HistoryRange, number> = {
 };
 const MAX_HISTORY_BUCKETS = 300;
 const BEAT_POINTS = 60;
+/**
+ * 24-hour status bars: 48 sections of 30 minutes. With the usual 60 s interval each section holds
+ * about 30 checks, and a 5-minute outage is still its own section, while 24 hourly bars would hide it.
+ * The sections start at multiples of 30 minutes since the epoch, so they stay put between requests
+ * and fall on full and half hours in every common time zone.
+ */
+export const STATUS_BAR_COUNT = 48;
+export const STATUS_BAR_MS = 30 * 60 * 1000;
 const BEAT_STATUSES: ReadonlySet<string> = new Set(['up', 'warn', 'pending', 'down']);
 
 export function parseConfig(row: MonitorRow): MonitorConfig {
@@ -476,6 +485,7 @@ export class MonitorStore {
            MIN(CASE WHEN status IN ('up', 'warn') THEN latency_ms END) AS min_ms,
            MAX(CASE WHEN status IN ('up', 'warn') THEN latency_ms END) AS max_ms,
            SUM(status IN ('up', 'warn')) AS up,
+           SUM(status = 'warn') AS warn,
            SUM(status = 'down') AS down
          FROM heartbeats
          WHERE monitor_id = :id AND at > :from AND at <= :now AND status != 'pending'
@@ -487,6 +497,7 @@ export class MonitorStore {
       min_ms: number | null;
       max_ms: number | null;
       up: number;
+      warn: number;
       down: number;
     }[];
     return rows.map((row) => ({
@@ -495,8 +506,40 @@ export class MonitorStore {
       minMs: row.min_ms,
       maxMs: row.max_ms,
       up: row.up,
+      warn: row.warn,
       down: row.down,
     }));
+  }
+
+  /**
+   * The 24-hour status bars of every monitor, in one query. Monitors without checks in the
+   * window are missing from the map; `emptyStatusBars` gives them the all-zero sections.
+   */
+  statusBars(now: number): Map<string, StatusBar[]> {
+    const first = statusBarStart(now);
+    const end = first + STATUS_BAR_COUNT * STATUS_BAR_MS;
+    // CROSS JOIN keeps monitors as the outer loop, so SQLite searches idx_heartbeats_monitor_at by
+    // monitor and time range instead of scanning every heartbeat of the retention period.
+    const rows = this.db
+      .prepare(
+        `SELECT h.monitor_id AS monitor_id, CAST((h.at - :first) / :width AS INTEGER) AS bucket,
+           SUM(h.status = 'up') AS up, SUM(h.status = 'warn') AS warn, SUM(h.status = 'down') AS down
+         FROM monitors m CROSS JOIN heartbeats h ON h.monitor_id = m.id AND h.at >= :first AND h.at < :end
+         WHERE h.status IN ('up', 'warn', 'down')
+         GROUP BY h.monitor_id, bucket`,
+      )
+      .all({ first, end, width: STATUS_BAR_MS }) as { monitor_id: string; bucket: number; up: number; warn: number; down: number }[];
+    const bars = new Map<string, StatusBar[]>();
+    for (const row of rows) {
+      let list = bars.get(row.monitor_id);
+      if (!list) bars.set(row.monitor_id, (list = emptyStatusBars(now)));
+      const bar = list[row.bucket];
+      if (!bar) continue;
+      bar.up = row.up;
+      bar.warn = row.warn;
+      bar.down = row.down;
+    }
+    return bars;
   }
 
   incidents(id: string, limit: number): Incident[] {
@@ -548,4 +591,18 @@ export class MonitorStore {
       )
       .all(...ids, since, limit) as { monitor_id: string; started_at: number; resolved_at: number | null }[];
   }
+}
+
+/** Start of the oldest of the 48 sections whose last one contains `now`. */
+function statusBarStart(now: number): number {
+  return (Math.floor(now / STATUS_BAR_MS) - (STATUS_BAR_COUNT - 1)) * STATUS_BAR_MS;
+}
+
+/** The 48 sections up to `now` with all counts 0. */
+export function emptyStatusBars(now: number): StatusBar[] {
+  const first = statusBarStart(now);
+  return Array.from({ length: STATUS_BAR_COUNT }, (_, index) => {
+    const at = first + index * STATUS_BAR_MS;
+    return { at, end: at + STATUS_BAR_MS, up: 0, warn: 0, down: 0 };
+  });
 }

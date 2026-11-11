@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { before, describe, test } from 'node:test';
-import type { AuthState, Channel, MonitorDetail, MonitorInput, MonitorSummary, PublicStatusResponse, StatusPageConfig, StatusPageInput } from '../shared/api.ts';
+import type { AuthState, Channel, MonitorDetail, MonitorInput, MonitorListItem, MonitorSummary, PublicStatusResponse, StatusPageConfig, StatusPageInput } from '../shared/api.ts';
 import type { Checker } from './checks/common.ts';
 import type { MonitorConfig } from '../shared/api.ts';
 import { DAY_MS, dayKey } from './format.ts';
 import { AttemptGuard, BusyError, ConcurrencyGate, RateLimiter } from './ratelimit.ts';
 import { networkOf, normalizeIp } from './app.ts';
 import { loadConfig } from './config.ts';
+import { emptyStatusBars, STATUS_BAR_COUNT, STATUS_BAR_MS } from './monitors.ts';
 import { Client, TEST_PASSWORD, monitorInput, setupAdmin, sleep, startServer, tempDir, waitFor, type TestServer } from './test-helpers.ts';
 
 const stubCheck: Checker<MonitorConfig> = async () => ({ status: 'up', latencyMs: 9, message: 'ok', certExpiresAt: null });
@@ -949,6 +950,69 @@ describe('monitor API', () => {
     assert.ok(points.length <= 300, String(points.length));
     assert.ok(points.length > 280);
     assert.ok(monitors.history(detail.id, '30d', now).length <= 300);
+  });
+
+  test('history counts warn separately and keeps it in up', async () => {
+    const detail = await create(monitorInput(HTTP_CONFIG));
+    const { monitors, scheduler, db } = server.runtime;
+    scheduler.monitorStopped(detail.id);
+    db.prepare('DELETE FROM heartbeats WHERE monitor_id = ?').run(detail.id);
+    const now = Date.now();
+    const insert = db.prepare('INSERT INTO heartbeats (monitor_id, at, status, latency_ms) VALUES (?, ?, ?, 5)');
+    for (const status of ['up', 'warn', 'warn', 'pending', 'down']) insert.run(detail.id, now - 10 * 60_000, status);
+    const points = monitors.history(detail.id, '1h', now);
+    assert.deepEqual(points.map((point) => [point.up, point.warn, point.down]), [[3, 2, 1]]);
+  });
+
+  test('status bars of the last 24 hours in the monitor list', async () => {
+    const a = await create(monitorInput(HTTP_CONFIG, { name: 'Balken A' }));
+    const b = await create(monitorInput(HTTP_CONFIG, { name: 'Balken B' }));
+    const { monitors, scheduler, db } = server.runtime;
+    for (const id of [a.id, b.id]) {
+      scheduler.monitorStopped(id);
+      db.prepare('DELETE FROM heartbeats WHERE monitor_id = ?').run(id);
+    }
+    // A fixed time 10 minutes into a section, so the expected sections are easy to name.
+    const now = Date.UTC(2026, 10, 11, 12, 10);
+    const lastStart = Date.UTC(2026, 10, 11, 12, 0);
+    const firstStart = lastStart - (STATUS_BAR_COUNT - 1) * STATUS_BAR_MS;
+    const insert = db.prepare('INSERT INTO heartbeats (monitor_id, at, status) VALUES (?, ?, ?)');
+    const beats: [string, number, string][] = [
+      [a.id, firstStart - 1, 'down'], // before the window
+      [a.id, firstStart, 'up'], // first millisecond of the oldest section
+      [a.id, firstStart + STATUS_BAR_MS - 1, 'warn'], // last millisecond of the oldest section
+      [a.id, lastStart + 60_000, 'up'],
+      [a.id, lastStart + 120_000, 'warn'],
+      [a.id, lastStart + 180_000, 'pending'], // does not count
+      [a.id, lastStart + 240_000, 'down'],
+      [a.id, lastStart + STATUS_BAR_MS, 'down'], // after the window
+    ];
+    for (const beat of beats) insert.run(...beat);
+
+    const bars = monitors.statusBars(now);
+    const barsA = bars.get(a.id);
+    assert.ok(barsA);
+    assert.equal(barsA.length, STATUS_BAR_COUNT);
+    assert.deepEqual(barsA[0], { at: firstStart, end: firstStart + STATUS_BAR_MS, up: 1, warn: 1, down: 0 });
+    assert.deepEqual(barsA.at(-1), { at: lastStart, end: lastStart + STATUS_BAR_MS, up: 1, warn: 1, down: 1 });
+    assert.ok(barsA.slice(1, -1).every((bar) => bar.up + bar.warn + bar.down === 0));
+    assert.equal(bars.has(b.id), false);
+
+    const empty = emptyStatusBars(now);
+    assert.equal(empty.length, STATUS_BAR_COUNT);
+    assert.ok(empty.every((bar, index) => bar.at === firstStart + index * STATUS_BAR_MS && bar.end === bar.at + STATUS_BAR_MS));
+    assert.ok(empty.every((bar) => bar.at % STATUS_BAR_MS === 0 && bar.up + bar.warn + bar.down === 0));
+    assert.ok(empty[0]!.at <= now - DAY_MS + STATUS_BAR_MS && empty.at(-1)!.end > now);
+
+    // The list route carries the bars for every monitor, all zero without data.
+    const list = await admin.json<MonitorListItem[]>('GET', '/api/monitors');
+    assert.equal(list.status, 200);
+    for (const item of list.body) {
+      assert.equal(item.bars24h.length, STATUS_BAR_COUNT);
+      assert.ok(item.bars24h.every((bar, index) => index === 0 || bar.at === item.bars24h[index - 1]!.end));
+    }
+    const listedB = list.body.find((item) => item.id === b.id);
+    assert.ok(listedB?.bars24h.every((bar) => bar.up + bar.warn + bar.down === 0));
   });
 });
 

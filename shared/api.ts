@@ -136,8 +136,29 @@ export type HistoryPoint = {
   avgMs: number | null;
   minMs: number | null;
   maxMs: number | null;
+  /** Checks that were up, "warn" included (as before "warn" existed here). */
   up: number;
+  /** The share of `up` that was "warn". Plain up is `up - warn`. */
+  warn: number;
   down: number;
+};
+
+/**
+ * One section of the 24-hour status bars in the monitor list: checks with start `at` <= t < `end`.
+ * "pending" does not count. All counts 0: no data in this section (not yet created, paused, gap).
+ */
+export type StatusBar = {
+  at: number;
+  end: number;
+  up: number;
+  warn: number;
+  down: number;
+};
+
+/** An entry of GET /api/monitors: the summary plus the status bars. */
+export type MonitorListItem = MonitorSummary & {
+  /** Always 48 sections of 30 minutes, oldest first, the last one still running. */
+  bars24h: StatusBar[];
 };
 
 export type Incident = {
