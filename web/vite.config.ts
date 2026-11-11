@@ -8,6 +8,8 @@ export default defineConfig({
   build: {
     outDir: fileURLToPath(new URL('../dist/web', import.meta.url)),
     emptyOutDir: true,
+    // dist/web/.vite/manifest.json: the server serves only the public page's files on PUBLIC_PORT.
+    manifest: true,
   },
   server: {
     port: 5173,

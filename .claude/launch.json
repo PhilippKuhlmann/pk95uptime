@@ -6,6 +6,12 @@
       "runtimeExecutable": "env",
       "runtimeArgs": ["DATA_DIR=./data", "node", "server/index.ts"],
       "port": 3001
+    },
+    {
+      "name": "uptime-public",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["DATA_DIR=./data", "PORT=3001", "PUBLIC_PORT=3002", "node", "server/index.ts"],
+      "port": 3002
     }
   ]
 }

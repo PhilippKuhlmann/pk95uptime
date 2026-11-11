@@ -3,6 +3,7 @@ import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import { loadConfig } from './config.ts';
 import { log } from './log.ts';
+import { publicFetch } from './public-port.ts';
 import { createRuntime } from './runtime.ts';
 
 const FORCE_EXIT_MS = 15_000;
@@ -36,6 +37,18 @@ function main(): void {
     process.exit(1);
   });
 
+  // Only the public status pages, for a proxy on its own domain. See server/public-port.ts.
+  const publicServer =
+    config.publicPort === null
+      ? null
+      : (serve({ fetch: publicFetch(runtime.app, config.webRoot), port: config.publicPort, hostname: config.host }, (info) => {
+          log.info(`Öffentliche Statusseiten auf http://${info.address}:${info.port}/status`);
+        }) as Server);
+  publicServer?.on('error', (err) => {
+    log.error('HTTP-Server für die Statusseiten fehlgeschlagen', err);
+    process.exit(1);
+  });
+
   let shuttingDown = false;
   const shutdown = (signal: string): void => {
     if (shuttingDown) return;
@@ -48,12 +61,13 @@ function main(): void {
     }, FORCE_EXIT_MS);
     force.unref();
 
-    const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+    const servers = publicServer ? [server, publicServer] : [server];
+    const closed = Promise.all(servers.map((s) => new Promise<void>((resolve) => s.close(() => resolve()))));
     // runtime.stop() ends the SSE streams; only then can open connections drain.
     runtime
       .stop()
       .then(() => {
-        server.closeAllConnections();
+        for (const s of servers) s.closeAllConnections();
         return closed;
       })
       .then(() => {
