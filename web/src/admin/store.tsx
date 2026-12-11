@@ -16,9 +16,9 @@ import { api } from './api.ts';
 export { outageCountText };
 
 export const STATUS_LABEL: Record<MonitorStatus, string> = {
-  up: 'In Betrieb',
+  up: 'Online',
   warn: 'Warnung',
-  down: 'Ausfall',
+  down: 'Offline',
   pending: 'Ausstehend',
   paused: 'Pausiert',
 };

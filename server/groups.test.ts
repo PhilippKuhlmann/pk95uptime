@@ -406,7 +406,7 @@ describe('POST /api/monitors/groups/rename', () => {
     const send = (headers: Record<string, string>) =>
       fetch(`${server.url}/api/monitors/groups/rename`, {
         method: 'POST',
-        headers: { Cookie: admin.cookie as string, ...headers },
+        headers: { Cookie: admin.cookieHeader() as string, 'X-CSRF-Token': admin.csrf as string, ...headers },
         body: JSON.stringify({ from: 'Alt', to: 'Neu' }),
       });
 

@@ -7,6 +7,7 @@ export type Route =
   | { name: 'status-pages' }
   | { name: 'status-page'; id: string }
   | { name: 'settings' }
+  | { name: 'login' }
   | { name: 'not-found' };
 
 const listeners = new Set<() => void>();
@@ -31,6 +32,7 @@ export function parseRoute(pathname: string): Route {
   // The single page of before lived here.
   if (path === '/status-pages' || path === '/status-page') return { name: 'status-pages' };
   if (path === '/settings') return { name: 'settings' };
+  if (path === '/login') return { name: 'login' };
   const monitor = /^\/monitors\/([^/]+)$/.exec(path);
   if (monitor?.[1]) {
     try {

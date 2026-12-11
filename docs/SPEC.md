@@ -8,7 +8,7 @@ Der Vertrag zwischen Server und Oberfläche steht in `shared/api.ts`. Bei einem 
 
 - Node 26, TypeScript läuft direkt per Type Stripping (`node server/index.ts`), also nur löschbare Syntax (keine `enum`, keine Parameter Properties). Importe mit `.ts`-Endung.
 - `node:sqlite` (keine nativen Abhängigkeiten), Hono mit `@hono/node-server`, Zod, Nodemailer.
-- Oberfläche: Vite, React, TypeScript, `motion`. CSS als eigene Dateien mit Tokens, kein UI-Framework.
+- Oberfläche: Vite, React, TypeScript, Tailwind 4 mit dem UI-Kit von PK95 Core.
 - Tests: `node --test`.
 - Layout: `server/`, `web/`, `shared/`, `docs/`. Eine `package.json` im Wurzelverzeichnis. Build landet in `dist/web`.
 
@@ -127,8 +127,8 @@ Der Server steht öffentlich im Internet.
 - **Sitzungen:** Cookie `uptime_session`, 32 Zufallsbytes, in der DB nur als SHA-256. `HttpOnly`, `SameSite=Strict`, `Secure` bei HTTPS, `Path=/`, 30 Tage gleitend. Passwortwechsel beendet alle anderen Sitzungen.
 - **Rate-Limit:** Login, Setup und Passwortwechsel: 5 Fehlversuche je IP in 15 Min., IPv6 gebündelt je /64-Netz. Es gibt bewusst keine globale Obergrenze für Fehlversuche: Wer genug Adressen hat, könnte sie füllen und damit auch die richtige Anmeldung aussperren. Push: 60 Anfragen je Token pro Minute. Speicher begrenzen.
 - **CPU-Schutz:** Jeder `scrypt`-Lauf für eine Anfrage geht durch ein Semaphor: höchstens 2 gleichzeitig, höchstens 16 in einer FIFO-Warteschlange. Ist sie voll, verdrängt beim Login eine Anfrage aus einem Netz (IPv4 /16, IPv6 /32), das länger nicht bedient wurde, die wartende Anfrage aus dem zuletzt bedienten Netz. Wer gerade flutet, wird ständig bedient und verliert deshalb seinen Platz an jeden, der es nicht wurde: Eine richtige Anmeldung aus einem anderen Netz kommt durch, sobald ein Platz frei ist. Ohne Platz antwortet der Server sofort mit 429 und `Retry-After`, ohne dass das einen Fehlversuch kostet. Speicher und CPU bleiben begrenzt (Warteschlange und Netzliste haben feste Obergrenzen). Grenzen: Bringt ein Angreifer so schnell immer neue, noch nie bediente Netze, wie der Server arbeitet, oder sitzt er im selben Netz wie der Admin, hängt die Chance wieder vom Anteil am Verkehr ab. Bestehende Sitzungen sind davon nicht betroffen. Die Zahl der Rateversuche ist nur noch durch diese Rechenleistung und die Zahl der Adressen des Angreifers begrenzt, deshalb die Mindestlänge des Passworts.
-- **CSRF:** Mutierende `/api`-Routen außer Push verlangen `Content-Type: application/json` und, falls `Origin` vorhanden, dass er zu `PUBLIC_URL` oder zum `Host` passt.
-- **Header:** CSP (`default-src 'self'`, `style-src 'self' 'unsafe-inline'`, falls Motion es braucht; kein `unsafe-eval`), `X-Content-Type-Options`, `Referrer-Policy: same-origin`, `frame-ancestors 'none'`.
+- **CSRF:** Mutierende `/api`-Routen außer Push verlangen `Content-Type: application/json` und, falls `Origin` vorhanden, dass er zu `PUBLIC_URL` oder zum `Host` passt. Dazu Double Submit: `GET /api/auth/state` setzt das Cookie `uptime_csrf` (HttpOnly, SameSite=Strict) und gibt denselben Wert als `csrfToken` zurück; jede mutierende Anfrage schickt ihn als `X-CSRF-Token`. Fehlt er oder passt er nicht, antwortet der Server mit 403 und `code: "csrf"`. Unter Core und für Push entfällt das.
+- **Header:** CSP (`default-src 'self'`, `style-src 'self' 'unsafe-inline'` für berechnete Positionen; kein `unsafe-eval`), `X-Content-Type-Options`, `Referrer-Policy: same-origin`, `frame-ancestors 'none'`.
 - **Statusseite:** Nur explizit freigegebene Monitore, nur die Felder aus `PublicStatusResponse`. Keine internen IDs. Das ist in einem Test abzusichern.
 - **Monitore** zeigen absichtlich auf beliebige Ziele, das ist nur mit Admin-Sitzung möglich. Ping nie über eine Shell.
 - **Live-Stream:** Abmelden und Passwortwechsel beenden offene SSE-Verbindungen der betroffenen Sitzungen sofort, nicht erst beim nächsten Keepalive.
@@ -136,42 +136,32 @@ Der Server steht öffentlich im Internet.
 
 ## Oberfläche
 
-Sprache Deutsch. Lies vor der Arbeit den Skill `apple-design` und vor dem Diagramm den Skill `dataviz`.
+Sprache Deutsch. Die eigene Oberfläche trägt das Design von PK95 Core: Grundlage ist das UI-Kit von Core (ab v1.35.0), abgelegt in `web/src/ui-kit/` (Theme, Schriften, Symbole) und `web/public/ui/` (`theme.js`, Logo). Die Bausteine aus `components.html` sind in `web/src/kit/` als React-Komponenten mit denselben Klassen nachgebaut, auch Bestätigungsdialog, Formulardialog und Toasts. Tailwind 4 baut daraus `web/src/styles/app.css`. Inhaltlich entsprechen die Seiten den Uptime-Seiten in Core (`app/Modules/Uptime/*`, `resources/views/modules/uptime/*`): Titel, Texte, Spalten und Reihenfolge sind dieselben. Was nur diese Oberfläche hat, steht im selben Stil daneben.
 
-Routen (History API): `/` Monitore, `/monitors/:id`, `/channels` („Mitteilungen“), `/status-pages` („Statusseiten“) und `/status-pages/:id`, `/settings` („Konto“), `/status/:slug` öffentliche Seite ohne Login, `/status` die erste öffentliche Seite. Dazu Anmeldung und Ersteinrichtung.
+Routen (History API): `/` Monitore, `/monitors/:id` Verlauf eines Monitors, `/status-pages` Statusseiten und `/status-pages/:id` (öffnet den Dialog der Seite), `/channels` Benachrichtigungen, `/settings` Einstellungen, `/login` Anmeldung und Ersteinrichtung, `/status/:slug` öffentliche Seite ohne Login, `/status` die erste öffentliche Seite.
 
 **Grundsätze**
 
-- Systemschrift. `rem`/`em` für Größen. Tracking je nach Größe: große Titel `-0.02em`, enger Zeilenabstand; Fließtext normal.
-- Semantische Tokens in `:root`, Hell und Dunkel folgen dem System. Akzent Blau, Status Grün/Orange/Rot; in Text die dunkleren, kontrastreichen Varianten. **Status nie nur über Farbe:** immer Symbol oder Text dazu.
-- Materialien: Sidebar und Leisten mit `backdrop-filter` über scrollendem Inhalt, Übergang am Rand statt harter Linie. Nie heller Glas-Layer auf hellem Glas.
-- Bewegung: Federn aus `motion`. Standard kritisch gedämpft (`bounce: 0`, 0.3 bis 0.4 s). Bounce nur nach einer Wischgeste. Nur `transform` und `opacity` animieren. Keine Eingabesperre während Übergängen.
-- Rückmeldung beim Drücken: `:active` mit `scale(0.97)`, sofort.
-- Eingabehilfen: `prefers-reduced-motion` (Überblenden statt Bewegung), `prefers-reduced-transparency` (massive Flächen), `prefers-contrast: more`. Sichtbarer Fokus, volle Tastaturbedienung, ARIA-Rollen, Live-Region für Statuswechsel.
+- Seitenrahmen wie in Core: feste obere Leiste mit Logo, Hell/Dunkel und Benutzermenü, links die Seitenleiste (einklappbar, gemerkt in `menu-eingeklappt`; mobil als Schublade). Hell und Dunkel über `color-theme` wie in Core.
+- Status nie nur über Farbe: Abzeichen mit Text (Online, Warnung, Offline, Ausstehend, Pausiert).
+- Tooltips über `data-tip`, auch per Tastaturfokus. Dialoge fangen den Fokus, Esc schließt, ungespeicherte Änderungen fragen vor dem Schließen. Nach einem Seitenwechsel liegt der Fokus auf dem Titel.
+- Lade-Skelette statt Spinner, Leerzustand mit klarer nächster Aktion, Fehler als gelber Hinweis.
 
-**Monitore**
+**Anmeldung**: Seite `/login` nach der Vorlage `login.html` des Kits. Vor dem ersten Login legt sie mit dem Setup-Token aus dem Log das Konto an. Nach der Anmeldung geht es zur vorher aufgerufenen Seite zurück. Unter Core gibt es sie nicht.
 
-- Desktop: Split View. Sidebar mit Gesamtzustand („Alles in Betrieb“ / „2 Ausfälle“), Suche, Liste mit Statussymbol, Name und Statusbalken der letzten 12 Prüfungen (grün, orange, rot). Ausfälle stehen oben. Rechts die Details.
-- Gruppen: Hat kein Monitor eine Gruppe, bleibt die Liste flach und ohne Überschriften. Sonst ein Abschnitt je Gruppe, alphabetisch nach deutscher Sortierung, „Ohne Gruppe“ zuletzt. Die Reihenfolge der Abschnitte hängt nie vom Status ab, innerhalb eines Abschnitts stehen Ausfälle oben. Die Kopfzeile ist ein Knopf mit `aria-expanded`, Chevron, Name und Anzahl. Ausfälle und Warnungen stehen dort mit Symbol und Zahl („1 Ausfall“), auch eingeklappt: Eine eingeklappte Gruppe verbirgt nie einen Ausfall.
-- Einklappen merkt sich der Browser je Gruppe in `localStorage` und funktioniert auch ohne Speicher. Die Gruppe des ausgewählten Monitors öffnet sich von selbst, ohne dass das die gemerkte Wahl ändert. Die Suche findet auch den Gruppennamen; solange sie läuft, sind alle Abschnitte offen und die gemerkte Wahl bleibt unberührt.
-- Bewegung der Abschnitte: Die folgenden Abschnitte gleiten per Layout-Feder (nur `transform`), die Zeilen des Abschnitts blenden über `opacity`. Unterbrechbar, ohne Eingabesperre. Bei `prefers-reduced-motion` keine Bewegung, nur Überblenden beim Öffnen.
-- Tastatur: Die Liste ist ein Tab-Stopp, die Pfeiltasten laufen über Kopfzeilen und sichtbare Zeilen, Eingabe oder Leertaste schalten eine Kopfzeile um. Wird der Abschnitt der fokussierten Zeile eingeklappt, geht der Fokus auf die Kopfzeile. Tab führt von einer fokussierten Kopfzeile zu ihrem Umbenennen-Knopf. Links und Rechts wie in einer nativen Seitenleiste: Auf einer Kopfzeile klappt Links ein, auf einer eingeklappten geht es zur Kopfzeile darüber, Rechts klappt aus. Links auf einer Zeile geht zu ihrer Kopfzeile.
-- Kopfzeile und Zeilen teilen sich die Spalten: Der Chevron steht in der Spalte der Statussymbole, der Name der Gruppe auf den Namen der Monitore. Liegt die Auswahl in einem eingeklappten Abschnitt, trägt seine Kopfzeile einen schwächeren Auswahlton und `aria-current`.
-- Umbenennen über einen kleinen Knopf in der Kopfzeile, sichtbar bei Hover und Tastaturfokus, auf Touch immer. Kleiner Dialog mit Fehler am Feld und Hinweis, wenn der Name eine vorhandene Gruppe trifft. Der Knopf sagt, was geschieht: „Umbenennen“, „Zusammenführen“ oder bei leerem Namen „Gruppe auflösen“. Nach dem Sichern liegt der Fokus auf der neuen Kopfzeile. Für „Ohne Gruppe“ gibt es ihn nicht.
-- Mobil: Navigationsstapel, untere Tab-Leiste in Glas. Detail schiebt von rechts rein, geht auf demselben Weg zurück.
-- Details: großer Titel, darunter Gruppe und Ziel („HomeLab · 192.0.2.1“), Statuskapsel mit Dauer („Seit 3 Tagen in Betrieb“), Statusbalken der letzten 60 Prüfungen (mobil 30) mit Tooltip pro Prüfung, Kennzahlen (Antwortzeit, Uptime 24 h / 7 T / 30 T / 90 T, bei Bedarf Zertifikat), Antwortzeit-Diagramm mit Segmented Control, dessen Pille per Feder gleitet, Vorfallliste. Aktionen: Bearbeiten, Pausieren, Jetzt prüfen, Löschen.
-- Bei Push: Heartbeat-URL mit Kopieren und `curl`-Beispiel.
-- Neuer Monitor und Bearbeiten als Sheet: mobil von unten mit Griff, 1:1-Ziehen, Rubberband, Geschwindigkeitsübergabe, Momentum-Projektion beim Schließen (Formeln im Skill). Desktop als Dialog, vom auslösenden Knopf ausgehend, mit Scrim.
-- Formular: Typ wählen, nur die relevanten Felder zeigen, gängige Werte vorbelegen, Erweitertes eingeklappt. Feld „Gruppe“ im Hauptteil: freier Text, vorhandene Gruppen als antippbare Vorschläge darunter, bei einem neuen Monitor immer leer. Fehler direkt am Feld. „Testen“ zeigt das Ergebnis inline.
-- Löschen fragt nach, weil der Verlauf verloren geht. Pausieren nicht.
+**Monitore** (wie Core): Kopf mit Zählung („5 Monitore · 4 online · 1 offline“), Suche und „Monitor anlegen“. Je Gruppe ein Abschnitt, „Ohne Gruppe“ zuletzt, innerhalb Ausfälle oben. Zeile: Statusabzeichen, Name, „Typ · Ziel“, Balken der letzten 24 Stunden (48 halbe Stunden, Tooltip je Balken, unter `lg` eigene Zeile, auf dem Telefon die letzten 12 Stunden), Verfügbarkeit 24 h, letzte Antwortzeit und die Knöpfe Jetzt prüfen, Pausieren/Fortsetzen, Bearbeiten, Löschen. Ein Klick auf die Zeile klappt die Details auf (Status seit, Letzte Prüfung, Meldung, Verfügbarkeit, Ø Antwortzeit, Intervall, Zertifikat, Push-URL, letzte Vorfälle) mit dem Weg zum Verlauf. Nur hier: Gruppe umbenennen, zusammenführen oder auflösen über den Stift neben dem Gruppennamen.
 
-**Mitteilungen**: Kanäle als gruppierte Liste, mit Zustand („Zuletzt zugestellt vor 2 Std.“ oder sichtbarer Fehlertext), Testknopf, Formular je Typ mit kurzer Anleitung. Gesetzte Geheimnisse als „Gespeichert“ mit Ersetzen.
+**Monitor-Dialog** (wie Core): Name, Gruppe, Typ (beim Bearbeiten fest), Abschnitt „Ziel“ mit den Feldern des Typs, Abschnitt „Prüfung“ mit Intervall, Zeitlimit, Wiederholungen und Abstand. Nur hier: Kanäle wählen und „Testen“ mit Ergebnis im Fuß des Dialogs. Fehler direkt am Feld.
 
-**Statusseiten (Verwaltung)**: Liste aller Seiten mit Adresse, Zeitraum, Zahl der Dienste und Zustand; „+“ legt eine ausgeschaltete Seite an. Je Seite: Ein/Aus, Titel, Adresse, Beschreibung, Zeitraum (24 Std. mit Stundenbalken, 7 Tage mit Sechs-Stunden-Balken, 30 oder 90 Tage mit Tagesbalken), Monitore auswählen, mit öffentlichem Namen und Gruppe, sortieren. Beim Hinzufügen ist die öffentliche Gruppe mit der des Monitors vorbelegt und bleibt änderbar; öffentlich wird sie erst mit dem Sichern. Hinweis, dass der öffentliche Name das Ziel nicht verraten sollte. Link zur Seite, Löschen. Es gibt einen Entwurf zur Zeit: Wer mit ungesicherten Änderungen eine andere Seite öffnet, wird gefragt.
+**Verlauf** (`/monitors/:id`, nur hier): Kennzahlen (Verfügbarkeit 24 h / 7 T / 30 T / 90 T, Ø Antwortzeit), Details, Antwortzeit-Diagramm mit Zeitraum 1 Std. bis 30 Tage, letzte Prüfungen, Vorfälle. Bei Push die URL mit Kopieren.
 
-**Öffentliche Statusseite** (`/status/:slug`): zentriert, ruhig. Großer Gesamtzustand, Gruppen, je Dienst die Balken des gewählten Zeitraums mit Tooltip (auch per Tastatur und Tippen), Uptime-Prozent, darunter jüngste Vorfälle. Lädt alle 60 s neu. Bei `enabled: false` freundlicher Hinweis. Eigener kleiner Code-Pfad (`React.lazy`), lädt nicht den Admin-Code.
+**Statusseiten (Verwaltung)** (wie Core): Liste mit Titel, „Öffentlich“ oder „Aus“, Adresse, Zahl der Monitore und Zeitraum, Öffnen, Link kopieren, Bearbeiten, Löschen. Dialog mit Titel, Adresse, Zeitraum der Balken, Beschreibung, „Öffentlich erreichbar“ und je Monitor Anzeigename und Gruppe. Nur hier: Reihenfolge der Monitore ändern.
 
-**Zustände**: Lade-Skelette statt Spinner, Leerzustand mit klarer nächster Aktion, Fehler mit Erneut-Versuch. Bei getrennter SSE-Verbindung ein dezenter Hinweis „Verbindung unterbrochen, Daten evtl. veraltet“ und automatischer Neuaufbau mit anschließendem Nachladen. Zeiten als deutsche Relativangaben, per Tooltip absolut.
+**Benachrichtigungen** (nach der Seite in Core): Kanäle mit Typ, „Aus“, letzter Zustellung oder sichtbarem Fehler, Testen, Ein/Aus, Bearbeiten, Löschen. Dialog je Typ mit kurzer Anleitung, die Telegram-Chatsuche. Gesetzte Geheimnisse erscheinen als „gesetzt“ und lassen sich ersetzen, nie lesen.
+
+**Öffentliche Statusseite** (`/status/:slug`): dasselbe Design ohne Seitenleiste, oben Logo und Hell/Dunkel. Gesamtzustand, Gruppen, je Dienst die Balken des gewählten Zeitraums mit Tooltip, Uptime-Prozent, darunter jüngste Vorfälle. Lädt alle 60 s neu. Bei `enabled: false` freundlicher Hinweis. Eigener kleiner Code-Pfad (`React.lazy`), lädt nicht den Admin-Code.
+
+Bei getrennter SSE-Verbindung ein Hinweis, dass die Anzeige veraltet sein kann, und automatischer Neuaufbau mit anschließendem Nachladen.
 
 **Bewusst nicht in Version 1**: mehrere Benutzer, Wartungsfenster, Tags, Fremd-Importe.
 

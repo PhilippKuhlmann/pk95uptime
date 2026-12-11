@@ -120,26 +120,44 @@ export async function startServer(
 /** Minimal API client with a cookie jar and the headers the CSRF check expects. */
 export class Client {
   readonly base: string;
+  /** The session cookie ("uptime_session=…"), null without a session. */
   cookie: string | null = null;
+  /** The CSRF cookie and token, fetched from GET /api/auth/state before the first change. */
+  csrf: string | null = null;
 
   constructor(base: string) {
     this.base = base;
   }
 
+  /** Cookie and X-CSRF-Token header for a raw fetch of a state-changing request. */
+  async csrfHeaders(): Promise<Record<string, string>> {
+    if (!this.csrf) await this.request('GET', '/api/auth/state');
+    return this.csrf ? { 'X-CSRF-Token': this.csrf } : {};
+  }
+
+  cookieHeader(): string | null {
+    const parts = [this.cookie, this.csrf ? `uptime_csrf=${this.csrf}` : null].filter(Boolean);
+    return parts.length > 0 ? parts.join('; ') : null;
+  }
+
   async request(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
+    const csrf = method === 'GET' || method === 'HEAD' ? {} : await this.csrfHeaders();
+    const cookie = this.cookieHeader();
     const response = await fetch(this.base + path, {
       method,
       headers: {
         ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }),
-        ...(this.cookie ? { Cookie: this.cookie } : {}),
+        ...(cookie ? { Cookie: cookie } : {}),
+        ...csrf,
         ...headers,
       },
       body: body === undefined ? (method === 'GET' ? undefined : '{}') : JSON.stringify(body),
     });
-    const setCookie = response.headers.get('set-cookie');
-    if (setCookie) {
-      const pair = setCookie.split(';')[0] as string;
-      this.cookie = pair.endsWith('=') ? null : pair;
+    for (const header of response.headers.getSetCookie()) {
+      const pair = header.split(';')[0] as string;
+      const [name, value] = [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)];
+      if (name === 'uptime_csrf') this.csrf = value || null;
+      else this.cookie = value ? pair : null;
     }
     return response;
   }

@@ -2,19 +2,16 @@
 <html lang="de">
   <head>
     <meta charset="utf-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
-    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f5f7" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000" />
     <meta name="application-name" content="PK95 Uptime" />
     <meta name="apple-mobile-web-app-title" content="PK95 Uptime" />
     <title>PK95 Uptime</title>
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/ui/logos/uptime.svg" type="image/svg+xml" />
+    <!-- Light or dark before the page draws (PK95 UI kit, same key as PK95 Core). -->
+    <script src="/ui/theme.js"></script>
   </head>
-  <body>
+  <body class="antialiased font-DINPro bg-gray-100 text-gray-900 dark:bg-gray-900 dark:text-gray-100">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

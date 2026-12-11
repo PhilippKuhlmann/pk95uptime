@@ -7,7 +7,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
 import type { ApiError, AuthState, Channel, GroupRenameResult, MonitorDetail, MonitorInput, MonitorListItem, MonitorSummary, MonitorTestInput, StatusPageConfig, StatusPageInput } from '../shared/api.ts';
-import { SESSION_COOKIE, SESSION_TTL_MS, type AuthService, type Session } from './auth.ts';
+import { CSRF_COOKIE, CSRF_HEADER, CSRF_TTL_S, csrfMatches, newCsrfToken, SESSION_COOKIE, SESSION_TTL_MS, type AuthService, type Session } from './auth.ts';
 import { ChannelValidationError, type ChannelStore } from './channels.ts';
 import { runChecker } from './checks/index.ts';
 import type { Checker } from './checks/common.ts';
@@ -92,11 +92,13 @@ class HttpError extends Error {
   readonly status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 429 | 502;
   readonly fields?: Record<string, string>;
   readonly retryAfterMs?: number;
-  constructor(status: HttpError['status'], message: string, extra: { fields?: Record<string, string>; retryAfterMs?: number } = {}) {
+  readonly code?: string;
+  constructor(status: HttpError['status'], message: string, extra: { fields?: Record<string, string>; retryAfterMs?: number; code?: string } = {}) {
     super(message);
     this.status = status;
     this.fields = extra.fields;
     this.retryAfterMs = extra.retryAfterMs;
+    this.code = extra.code;
   }
 }
 
@@ -253,6 +255,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
       if (err.retryAfterMs !== undefined) c.header('Retry-After', String(Math.ceil(err.retryAfterMs / 1000)));
       const body: ApiError = { error: err.message };
       if (err.fields) body.fields = err.fields;
+      if (err.code) body.code = err.code;
       return c.json(body, err.status);
     }
     if (err instanceof ChannelValidationError) {
@@ -324,6 +327,17 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     return next();
   });
 
+  // CSRF token (own accounts only; Core's service token is no browser session). Push URLs are
+  // called by cronjobs and carry their own secret.
+  app.use('/api/*', async (c, next) => {
+    const method = c.req.method;
+    if (config.core || method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || c.req.path.startsWith('/api/push/')) return next();
+    if (!csrfMatches(c.req.header(CSRF_HEADER), getCookie(c, CSRF_COOKIE))) {
+      throw new HttpError(403, 'Die Sitzung ist abgelaufen. Bitte die Seite neu laden.', { code: 'csrf' });
+    }
+    return next();
+  });
+
   app.use(
     '/api/*',
     bodyLimit({
@@ -388,7 +402,15 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.get('/api/auth/state', (c) => {
     const token = getCookie(c, SESSION_COOKIE);
     const username = token ? auth.peekUsername(token) : null;
-    return c.json<AuthState>({ setupRequired: !config.core && auth.setupRequired(), authenticated: username !== null, username });
+    let csrfToken: string | null = null;
+    if (!config.core) {
+      csrfToken = getCookie(c, CSRF_COOKIE) ?? null;
+      if (!csrfToken || csrfToken.length < 32) {
+        csrfToken = newCsrfToken();
+        setCookie(c, CSRF_COOKIE, csrfToken, { httpOnly: true, sameSite: 'Strict', secure: config.secureCookies, path: '/', maxAge: CSRF_TTL_S });
+      }
+    }
+    return c.json<AuthState>({ setupRequired: !config.core && auth.setupRequired(), authenticated: username !== null, username, csrfToken, version: APP_VERSION });
   });
 
   app.post('/api/auth/setup', async (c) => {
@@ -408,7 +430,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     }
     startSession(c, userId);
     log.info('Ersteinrichtung abgeschlossen');
-    return c.json<AuthState>({ setupRequired: false, authenticated: true, username: input.username });
+    return c.json<AuthState>({ setupRequired: false, authenticated: true, username: input.username, csrfToken: getCookie(c, CSRF_COOKIE) ?? null, version: APP_VERSION });
   });
 
   app.post('/api/auth/login', async (c) => {
@@ -421,7 +443,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     }
     refund();
     startSession(c, userId);
-    return c.json<AuthState>({ setupRequired: false, authenticated: true, username: input.username });
+    return c.json<AuthState>({ setupRequired: false, authenticated: true, username: input.username, csrfToken: getCookie(c, CSRF_COOKIE) ?? null, version: APP_VERSION });
   });
 
   app.post('/api/auth/logout', (c) => {
@@ -750,10 +772,11 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
 
   if (config.core) {
     // The admin interface lives in PK95 Core now. Public status pages and the files they
-    // load (hashed assets, icons in the web root) stay reachable.
+    // load (hashed assets, icons in the web root, theme script and logo of the UI kit under /ui)
+    // stay reachable.
     app.use('*', async (c, next) => {
       const path = c.req.path;
-      if (PUBLIC_PAGE.test(path) || path.startsWith('/assets/') || /^\/[^/]+\.[a-z0-9]+$/i.test(path)) return next();
+      if (PUBLIC_PAGE.test(path) || path.startsWith('/assets/') || /^\/(?:ui\/(?:logos\/)?)?[^/]+\.[a-z0-9]+$/i.test(path)) return next();
       return c.text('PK95 Uptime wird über PK95 Core verwaltet.', 404);
     });
   }

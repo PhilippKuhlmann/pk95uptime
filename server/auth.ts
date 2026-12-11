@@ -4,6 +4,26 @@ import { transaction } from './db.ts';
 import { ConcurrencyGate } from './ratelimit.ts';
 
 export const SESSION_COOKIE = 'uptime_session';
+/**
+ * CSRF token of the browser (double submit): an HttpOnly cookie, and the same value in the body of
+ * GET /api/auth/state. Every state-changing request sends it back as X-CSRF-Token. Another site can
+ * neither read the cookie nor the answer, and cannot set the header without a CORS preflight.
+ */
+export const CSRF_COOKIE = 'uptime_csrf';
+export const CSRF_HEADER = 'x-csrf-token';
+export const CSRF_TTL_S = 400 * 24 * 60 * 60;
+
+export function newCsrfToken(): string {
+  return randomBytes(32).toString('base64url');
+}
+
+/** Constant-time comparison of the header with the cookie. Both must be present. */
+export function csrfMatches(header: string | undefined, cookie: string | undefined): boolean {
+  if (!header || !cookie) return false;
+  const a = Buffer.from(header);
+  const b = Buffer.from(cookie);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /** Sliding renewal writes at most once per hour, not on every request. */
 const SESSION_REFRESH_AFTER_MS = 60 * 60 * 1000;
