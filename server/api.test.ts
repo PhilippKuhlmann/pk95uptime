@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { before, describe, test } from 'node:test';
-import type { AuthState, Channel, MonitorDetail, MonitorInput, MonitorListItem, MonitorSummary, PublicStatusResponse, StatusPageConfig, StatusPageInput } from '../shared/api.ts';
+import type { ApiError, AuthState, Channel, MonitorDetail, MonitorInput, MonitorListItem, MonitorSummary, PublicStatusResponse, StatusPageConfig, StatusPageInput } from '../shared/api.ts';
 import type { Checker } from './checks/common.ts';
 import type { MonitorConfig } from '../shared/api.ts';
 import { DAY_MS, dayKey } from './format.ts';
 import { AttemptGuard, BusyError, ConcurrencyGate, RateLimiter } from './ratelimit.ts';
 import { networkOf, normalizeIp } from './app.ts';
 import { loadConfig } from './config.ts';
+import { APP_VERSION } from './core.ts';
 import { emptyStatusBars, STATUS_BAR_COUNT, STATUS_BAR_MS } from './monitors.ts';
 import { Client, TEST_PASSWORD, monitorInput, setupAdmin, sleep, startServer, tempDir, waitFor, type TestServer } from './test-helpers.ts';
 
@@ -43,7 +44,8 @@ describe('first-time setup', () => {
     const client = new Client(server.url);
 
     const state = await client.json<AuthState>('GET', '/api/auth/state');
-    assert.deepEqual(state.body, { setupRequired: true, authenticated: false, username: null });
+    assert.ok(state.body.csrfToken && state.body.csrfToken === client.csrf);
+    assert.deepEqual(state.body, { setupRequired: true, authenticated: false, username: null, csrfToken: client.csrf, version: APP_VERSION });
 
     const wrong = await client.json('POST', '/api/auth/setup', { setupToken: 'falsch', username: 'admin', password: TEST_PASSWORD });
     assert.equal(wrong.status, 401);
@@ -60,7 +62,7 @@ describe('first-time setup', () => {
 
     const ok = await client.json<AuthState>('POST', '/api/auth/setup', { setupToken: token, username: 'admin', password: TEST_PASSWORD });
     assert.equal(ok.status, 200);
-    assert.deepEqual(ok.body, { setupRequired: false, authenticated: true, username: 'admin' });
+    assert.deepEqual(ok.body, { setupRequired: false, authenticated: true, username: 'admin', csrfToken: client.csrf, version: APP_VERSION });
     assert.ok(client.cookie);
 
     const again = await new Client(server.url).json('POST', '/api/auth/setup', { setupToken: token, username: 'mallory', password: TEST_PASSWORD });
@@ -629,13 +631,13 @@ describe('CSRF and headers', () => {
     for (const contentType of ['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x']) {
       const response = await fetch(`${server.url}/api/monitors`, {
         method: 'POST',
-        headers: { 'Content-Type': contentType, Cookie: admin.cookie as string },
+        headers: { 'Content-Type': contentType, Cookie: admin.cookieHeader() as string, ...(await admin.csrfHeaders()) },
         body: JSON.stringify(monitorBody),
       });
       assert.equal(response.status, 415, contentType);
       assert.ok(((await response.json()) as { error: string }).error);
     }
-    const none = await fetch(`${server.url}/api/auth/logout`, { method: 'POST', headers: { Cookie: admin.cookie as string } });
+    const none = await fetch(`${server.url}/api/auth/logout`, { method: 'POST', headers: { Cookie: admin.cookieHeader() as string, ...(await admin.csrfHeaders()) } });
     assert.equal(none.status, 415);
   });
 
@@ -670,10 +672,51 @@ describe('CSRF and headers', () => {
     }
   });
 
+  test('a state-changing request needs the CSRF token of its cookie', async () => {
+    const anonymous = new Client(server.url);
+    const csrf = await anonymous.csrfHeaders();
+    const login = (headers: Record<string, string>) =>
+      fetch(`${server.url}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify({ username: 'admin', password: 'falsch-falsch' }),
+      });
+    for (const [what, headers] of [
+      ['no token, no cookie', {}],
+      ['token without cookie', csrf],
+      ['cookie without token', { Cookie: anonymous.cookieHeader() as string }],
+      ['wrong token', { Cookie: anonymous.cookieHeader() as string, 'X-CSRF-Token': 'x'.repeat(43) }],
+    ] as const) {
+      const response = await login(headers);
+      assert.equal(response.status, 403, what);
+      assert.equal(((await response.json()) as ApiError).code, 'csrf', what);
+    }
+    const right = await login({ Cookie: anonymous.cookieHeader() as string, ...csrf });
+    assert.equal(right.status, 401, 'past the CSRF check, the wrong password counts');
+
+    const own = await fetch(`${server.url}/api/monitors`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admin.cookie as string },
+      body: JSON.stringify(monitorBody),
+    });
+    assert.equal(own.status, 403, 'a session cookie alone is not enough');
+  });
+
+  test('the CSRF cookie is HttpOnly and SameSite=Strict, and stays the same', async () => {
+    const fresh = await fetch(`${server.url}/api/auth/state`);
+    const header = fresh.headers.get('set-cookie') ?? '';
+    assert.match(header, /^uptime_csrf=[\w-]{43};/);
+    assert.match(header, /HttpOnly/);
+    assert.match(header, /SameSite=Strict/);
+    const again = await fetch(`${server.url}/api/auth/state`, { headers: { Cookie: admin.cookieHeader() as string } });
+    assert.equal(again.headers.get('set-cookie'), null);
+    assert.equal(((await again.json()) as AuthState).csrfToken, admin.csrf);
+  });
+
   test('invalid JSON is a clean 400', async () => {
     const response = await fetch(`${server.url}/api/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Cookie: admin.cookieHeader() as string, ...(await admin.csrfHeaders()) },
       body: '{nicht json',
     });
     assert.equal(response.status, 400);
@@ -684,9 +727,10 @@ describe('CSRF and headers', () => {
   // can reset the next request on that connection.
   test('bodies above 256 KB are refused, with and without a length header', async () => {
     const big = JSON.stringify({ username: 'a', password: 'x'.repeat(300 * 1024) });
+    const csrf = { Cookie: admin.cookieHeader() as string, ...(await admin.csrfHeaders()) };
     const withLength = await fetch(`${server.url}/api/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...csrf },
       body: big,
     });
     assert.equal(withLength.status, 413);
@@ -694,7 +738,7 @@ describe('CSRF and headers', () => {
 
     const chunked = await fetch(`${server.url}/api/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...csrf },
       duplex: 'half',
       body: new Blob([big]).stream(),
     } as RequestInit);

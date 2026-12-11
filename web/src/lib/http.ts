@@ -16,13 +16,24 @@ export class ApiFailure extends Error {
 type RequestOptions = { body?: unknown; signal?: AbortSignal };
 
 let onUnauthorized: (() => void) | null = null;
+let csrfToken: string | null = null;
+
+/** The CSRF token of GET /api/auth/state, sent as X-CSRF-Token on every change. */
+export function setCsrfToken(token: string | null): void {
+  csrfToken = token;
+}
+
+async function refreshCsrfToken(): Promise<void> {
+  const response = await fetch('/api/auth/state', { credentials: 'same-origin' });
+  if (response.ok) csrfToken = ((await response.json()) as { csrfToken: string | null }).csrfToken;
+}
 
 /** The admin app registers this so an expired session returns to the login screen. */
 export function setUnauthorizedHandler(handler: (() => void) | null): void {
   onUnauthorized = handler;
 }
 
-export async function request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
+export async function request<T>(method: string, path: string, options: RequestOptions = {}, retried = false): Promise<T> {
   const isRead = method === 'GET';
   let response: Response;
   try {
@@ -30,8 +41,8 @@ export async function request<T>(method: string, path: string, options: RequestO
       method,
       credentials: 'same-origin',
       signal: options.signal,
-      // The server requires this header on every mutating request, even without a body.
-      headers: isRead ? undefined : { 'Content-Type': 'application/json' },
+      // The server requires the content type on every mutating request, even without a body.
+      headers: isRead ? undefined : { 'Content-Type': 'application/json', ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}) },
       body: isRead ? undefined : JSON.stringify(options.body ?? {}),
     });
   } catch (cause) {
@@ -46,6 +57,11 @@ export async function request<T>(method: string, path: string, options: RequestO
     error = (await response.json()) as ApiError;
   } catch {
     // A proxy error page, for example. The generic message below covers it.
+  }
+  // The token went stale (cookie cleared, another tab): fetch it again and try once more.
+  if (response.status === 403 && error?.code === 'csrf' && !retried) {
+    await refreshCsrfToken().catch(() => undefined);
+    return request<T>(method, path, options, true);
   }
   if (response.status === 401 && !path.startsWith('/api/auth/')) onUnauthorized?.();
   throw new ApiFailure(response.status, error?.error ?? `Anfrage fehlgeschlagen (${response.status})`, error?.fields);

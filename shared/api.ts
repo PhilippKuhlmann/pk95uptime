@@ -315,6 +315,10 @@ export type AuthState = {
   setupRequired: boolean;
   authenticated: boolean;
   username: string | null;
+  /** Send back as X-CSRF-Token on every state-changing request. null under PK95 Core. */
+  csrfToken: string | null;
+  /** Version of the app, shown in the sidebar and on the login page. */
+  version: string;
 };
 export type SetupInput = { setupToken: string; username: string; password: string };
 export type LoginInput = { username: string; password: string };
@@ -323,7 +327,12 @@ export type PasswordChangeInput = { currentPassword: string; newPassword: string
 // ── Errors and live events ───────────────────────────────────────────────
 
 /** Every non-2xx JSON response has this shape. `fields` maps input paths to German messages. */
-export type ApiError = { error: string; fields?: Record<string, string> };
+export type ApiError = {
+  error: string;
+  fields?: Record<string, string>;
+  /** "csrf": the CSRF token is missing or stale; fetch GET /api/auth/state and try again. */
+  code?: string;
+};
 
 /**
  * GET /api/events is a Server-Sent Events stream with these named events:

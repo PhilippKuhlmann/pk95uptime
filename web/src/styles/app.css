@@ -1,0 +1,13 @@
+/* The PK95 design (PK95 Core's UI kit, web/src/ui-kit) built with Tailwind 4. */
+@import 'tailwindcss';
+@plugin '@tailwindcss/forms';
+
+@source '../';
+
+@import '../ui-kit/theme.css';
+@import '../ui-kit/fonts.css';
+
+/* The page bar and the sidebar are fixed: jumps to an anchor keep clear of the bar. */
+html {
+  scroll-padding-top: 5rem;
+}

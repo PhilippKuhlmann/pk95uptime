@@ -12,8 +12,8 @@ import { log } from './log.ts';
 /** Same addresses as the status page in web/src/main.tsx, limited to the characters of a slug. */
 const PUBLIC_PAGE = /^\/status(?:\/[A-Za-z0-9-]{1,60})?\/?$/;
 const PUBLIC_API = /^\/api\/public\/status(?:\/[A-Za-z0-9-]{1,60})?$/;
-/** Files from web/public that the page loads. */
-const PUBLIC_FILES = new Set(['/favicon.svg']);
+/** Files from web/public that the page loads: the theme script and the logo of the PK95 UI kit. */
+const PUBLIC_FILES = new Set(['/favicon.svg', '/ui/theme.js', '/ui/logos/uptime.svg']);
 /** The entry chunk and the chunk of the public page, with what they import. Never the admin chunk. */
 const PUBLIC_ENTRIES = ['index.html', 'src/public/PublicStatus.tsx'];
 

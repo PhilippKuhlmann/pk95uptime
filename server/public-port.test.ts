@@ -18,6 +18,10 @@ function fakeWebRoot(): string {
   mkdirSync(join(root, '.vite'));
   writeFileSync(join(root, 'index.html'), '<!doctype html><title>PK95 Uptime</title><div id="root"></div>');
   writeFileSync(join(root, 'favicon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  mkdirSync(join(root, 'ui', 'logos'), { recursive: true });
+  writeFileSync(join(root, 'ui', 'theme.js'), '/* theme */');
+  writeFileSync(join(root, 'ui', 'logos', 'uptime.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  writeFileSync(join(root, 'ui', 'logos', 'core.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
   for (const file of ['index-1.js', 'index-1.css', 'PublicStatus-1.js', 'PublicStatus-1.css', 'StatusSymbol-1.js', 'App-1.js', 'App-1.css']) {
     writeFileSync(join(root, 'assets', file), `/* ${file} */`);
   }
@@ -81,13 +85,13 @@ describe('public port allow list', () => {
 
   test('allows only GET and HEAD on the listed paths', () => {
     const assets = new Set(['/assets/index-1.js']);
-    for (const path of ['/status', '/status/', '/status/homelab', '/status/home-lab/', '/api/public/status', '/api/public/status/homelab', '/favicon.svg', '/assets/index-1.js']) {
+    for (const path of ['/status', '/status/', '/status/homelab', '/status/home-lab/', '/api/public/status', '/api/public/status/homelab', '/favicon.svg', '/ui/theme.js', '/ui/logos/uptime.svg', '/assets/index-1.js']) {
       assert.equal(isPublicRequest('GET', path, assets), true, path);
       assert.equal(isPublicRequest('HEAD', path, assets), true, path);
     }
     assert.equal(isPublicRequest('POST', '/api/public/status', assets), false);
     assert.equal(isPublicRequest('OPTIONS', '/status', assets), false);
-    for (const path of ['/', '/index.html', '/status/a/b', '/status/a_b', '/status/%2e%2e', '/api/public/status/', '/api/public/statuses', '/assets/App-1.js', '/.vite/manifest.json']) {
+    for (const path of ['/', '/index.html', '/status/a/b', '/status/a_b', '/status/%2e%2e', '/api/public/status/', '/api/public/statuses', '/assets/App-1.js', '/.vite/manifest.json', '/ui/logos/core.svg', '/ui/']) {
       assert.equal(isPublicRequest('GET', path, assets), false, path);
     }
   });
@@ -138,7 +142,7 @@ describe('public port', () => {
     assert.equal(data.body.title, 'HomeLab');
     assert.equal((await pub.json<any>('GET', '/api/public/status')).body.enabled, true);
     assert.equal((await pub.json<any>('GET', '/api/public/status/unbekannt')).body.enabled, false);
-    for (const path of ['/assets/index-1.js', '/assets/index-1.css', '/assets/PublicStatus-1.js', '/assets/PublicStatus-1.css', '/assets/StatusSymbol-1.js', '/favicon.svg']) {
+    for (const path of ['/assets/index-1.js', '/assets/index-1.css', '/assets/PublicStatus-1.js', '/assets/PublicStatus-1.css', '/assets/StatusSymbol-1.js', '/favicon.svg', '/ui/theme.js', '/ui/logos/uptime.svg']) {
       assert.equal((await pub.request('GET', path)).status, 200, path);
     }
   });

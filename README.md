@@ -7,7 +7,7 @@ Teil von PK95 – läuft eigenständig oder unter [PK95 Core](https://github.com
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/monitors-dark.png">
-  <img alt="PK95 Uptime: Monitore in PK95 Core" src="docs/screenshots/monitors-light.png">
+  <img alt="PK95 Uptime: Monitore" src="docs/screenshots/monitors-light.png">
 </picture>
 
 ## Funktionen
@@ -22,17 +22,18 @@ Teil von PK95 – läuft eigenständig oder unter [PK95 Core](https://github.com
 - **Öffentliche Statusseiten:** mehrere Seiten mit eigenem Zeitraum (24 Stunden bis 90 Tage), eigenen Anzeigenamen und
   Gruppen. Die echten Ziele bleiben verborgen.
 - **Statusseiten auf eigener Domain:** ein eigener Port nur für die Statusseiten, die Verwaltung bleibt intern.
-- **Gruppen:** Monitore nach Gruppen ordnen, einklappen und umbenennen.
+- **Gruppen:** Monitore nach Gruppen ordnen, umbenennen und zusammenführen.
 - **Klein und sparsam:** ein Container mit SQLite, keine externe Datenbank.
 
 ## Screenshots
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/status-pages-dark.png">
-  <img alt="PK95 Uptime: Statusseiten in PK95 Core" src="docs/screenshots/status-pages-light.png">
+  <img alt="PK95 Uptime: Statusseiten" src="docs/screenshots/status-pages-light.png">
 </picture>
 
-Statusseiten in PK95 Core: öffentliche Adresse, Proxy-Host und die einzelnen Seiten.
+Die eigene Oberfläche im Design von PK95 Core: eine Statusseite bearbeiten, mit Anzeigenamen, Gruppen und Reihenfolge
+der Monitore. Unter Core erscheinen dieselben Seiten in Core selbst.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/public-status-dark.png">
@@ -140,7 +141,7 @@ docker compose logs uptime | grep Setup-Token
 ```
 
 Beim ersten Start gibt es noch keinen Administrator. Uptime schreibt deshalb einen Einmal-Token ins Log, damit niemand
-sonst eine frische Instanz übernehmen kann. Öffne `https://uptime.example.com`, gib den Token ein und lege Benutzername
+sonst eine frische Instanz übernehmen kann. Öffne `https://uptime.example.com`, gib auf der Anmeldeseite den Token ein und lege Benutzername
 und Passwort an (mindestens 10 Zeichen). Danach ist die Einrichtung dauerhaft gesperrt. Bei jedem Neustart ohne
 Administrator entsteht ein neuer Token.
 

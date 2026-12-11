@@ -129,6 +129,8 @@ describe('api in core mode', () => {
 
     const state = await client.json('GET', '/api/auth/state');
     assert.equal(state.body.setupRequired, false);
+    assert.equal(state.body.csrfToken, null, 'no browser sessions, so no CSRF token');
+    assert.equal(state.response.headers.get('set-cookie'), null);
     for (const path of ['/api/auth/setup', '/api/auth/login', '/api/auth/logout', '/api/auth/password']) {
       assert.equal((await client.request('POST', path, { username: 'admin', password: 'egal-egal-egal' })).status, 403, path);
     }
@@ -140,17 +142,20 @@ describe('api in core mode', () => {
     const webRoot = tempDir();
     writeFileSync(join(webRoot, 'index.html'), '<!doctype html><title>Uptime</title>');
     writeFileSync(join(webRoot, 'favicon.svg'), '<svg/>');
+    mkdirSync(join(webRoot, 'ui', 'logos'), { recursive: true });
+    writeFileSync(join(webRoot, 'ui', 'theme.js'), '');
+    writeFileSync(join(webRoot, 'ui', 'logos', 'uptime.svg'), '<svg/>');
     mkdirSync(join(webRoot, 'assets'));
     writeFileSync(join(webRoot, 'assets', 'app-1234.js'), 'console.log(1)');
     const server = await coreServer({ webRoot });
     const client = new Client(server.url);
 
-    for (const path of ['/', '/monitors', '/settings']) {
+    for (const path of ['/', '/login', '/monitors', '/settings']) {
       const response = await client.request('GET', path);
       assert.equal(response.status, 404, path);
       assert.match(await response.text(), /über PK95 Core verwaltet/);
     }
-    for (const path of ['/status', '/status/main', '/assets/app-1234.js', '/favicon.svg']) {
+    for (const path of ['/status', '/status/main', '/assets/app-1234.js', '/favicon.svg', '/ui/theme.js', '/ui/logos/uptime.svg']) {
       assert.equal((await client.request('GET', path)).status, 200, path);
     }
   });
