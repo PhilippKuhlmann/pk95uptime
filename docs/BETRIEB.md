@@ -22,8 +22,8 @@ Caddy holt das HTTPS-Zertifikat erst, wenn der Eintrag stimmt.
 **2. Code holen und konfigurieren.**
 
 ```sh
-git clone https://github.com/PhilippKuhlmann/uptime.git
-cd uptime
+git clone https://github.com/PhilippKuhlmann/pk95uptime.git
+cd pk95uptime
 cp .env.example .env
 nano .env   # DOMAIN eintragen, TZ bei Bedarf anpassen
 ```
@@ -40,12 +40,12 @@ docker compose up -d --build
 **Update:**
 
 ```sh
-cd uptime
+cd pk95uptime
 git pull
 docker compose up -d --build
 ```
 
-Hier heißt der Dienst `app` und das Volume `uptime_data`. Die Befehle zur Sicherung unten gelten mit diesem Namen.
+Hier heißt der Dienst `app` und das Volume `uptime_data`. Setze diese Namen in die Befehle zur Sicherung unten ein.
 
 ## Ohne Docker, als systemd-Dienst
 
@@ -69,12 +69,13 @@ können Heartbeat-Meldungen treffen, lass sie im Zweifel aus.
 **3. Einrichten.** Hol den Setup-Token und öffne die Domain:
 
 ```sh
-ssh root@server 'journalctl -u uptime -o cat | grep Setup-Token | tail -1'
+ssh root@server 'journalctl -u pk95uptime -o cat | grep Setup-Token | tail -1'
 ```
 
 **Update:** Committe deine Änderungen und führe das Skript ohne `--url` aus. Antwortet die neue Version nicht, stellt es
-die vorige wieder her. Mit `--dry-run` baut es nur auf dem Server und zeigt Änderungen an der Dienstdatei, ohne etwas zu
-ändern.
+die vorige wieder her. Eine Installation, die noch als Dienst `uptime` läuft, stellt es dabei auf `pk95uptime` um und
+übernimmt Einstellungen und Daten. Mit `--dry-run` baut es nur auf dem Server und zeigt Änderungen an der Dienstdatei,
+ohne etwas zu ändern.
 
 ```sh
 deploy/deploy.sh root@server
@@ -82,19 +83,19 @@ deploy/deploy.sh root@server
 
 | Was | Wo |
 |---|---|
-| Einstellungen | `/etc/uptime.env`, danach `systemctl restart uptime` |
-| Daten | `/var/lib/uptime` |
-| Programm | `/opt/uptime`, die vorige Version in `/opt/uptime.prev` |
-| Log | `journalctl -u uptime -f` |
+| Einstellungen | `/etc/pk95uptime.env`, danach `systemctl restart pk95uptime` |
+| Daten | `/var/lib/pk95uptime` |
+| Programm | `/opt/pk95uptime`, die vorige Version in `/opt/pk95uptime.prev` |
+| Log | `journalctl -u pk95uptime -f` |
 
-**Backup:** Stoppe den Dienst und kopiere `/var/lib/uptime`.
+**Backup:** Stoppe den Dienst und kopiere `/var/lib/pk95uptime`.
 
 ```sh
-ssh root@server 'systemctl stop uptime && tar czf /root/uptime-$(date +%F).tar.gz -C /var/lib/uptime . ; systemctl start uptime'
+ssh root@server 'systemctl stop pk95uptime && tar czf /root/pk95uptime-$(date +%F).tar.gz -C /var/lib/pk95uptime . ; systemctl start pk95uptime'
 ```
 
 **Der Proxy muss `X-Forwarded-For` selbst setzen,** sonst könnten Angreifer das Login-Limit mit erfundenen Adressen
-umgehen. Caddy tut das. Läuft der Dienst ohne Proxy, entferne `TRUST_PROXY` aus `/etc/uptime.env`.
+umgehen. Caddy tut das. Läuft der Dienst ohne Proxy, entferne `TRUST_PROXY` aus `/etc/pk95uptime.env`.
 
 ## Sicherung mit Docker
 
@@ -102,10 +103,10 @@ Alle Daten liegen im Volume unter `/data`. SQLite läuft im WAL-Modus, die reine
 deshalb nur bei gestopptem Dienst. Mit der `compose.yaml` aus der README:
 
 ```sh
-docker compose stop uptime
-docker run --rm -v uptime_uptime_data:/data -v "$PWD":/backup alpine \
-  tar czf /backup/uptime-$(date +%F).tar.gz -C /data .
-docker compose start uptime
+docker compose stop pk95uptime
+docker run --rm -v pk95uptime_pk95uptime-data:/data -v "$PWD":/backup alpine \
+  tar czf /backup/pk95uptime-$(date +%F).tar.gz -C /data .
+docker compose start pk95uptime
 ```
 
 Der Name des Volumes richtet sich nach dem Projektordner, `docker volume ls` zeigt ihn. Zum Wiederherstellen den Dienst
@@ -142,7 +143,7 @@ So prüfst du es, von einem Rechner mit IPv6. Der Aufruf zählt als ein Fehlvers
 ```sh
 curl -6 -X POST -H 'Content-Type: application/json' \
   -d '{"username":"test","password":"test"}' https://uptime.example.com/api/auth/login
-docker compose logs uptime | grep 'Anmeldung fehlgeschlagen'
+docker compose logs pk95uptime | grep 'Anmeldung fehlgeschlagen'
 ```
 
 Steht am Ende der Zeile dein IPv6-Netz (zum Beispiel `2001:db8:1:2::/64`), ist alles in Ordnung. Steht dort eine private
@@ -176,7 +177,7 @@ Die Basis der URL ist `PUBLIC_URL`. Push gibt es nur auf `PORT`, nicht auf dem P
 ## Statusseiten auf eigener Domain
 
 Mit `PUBLIC_PORT` (z. B. `3002`) öffnet Uptime einen zweiten Port nur für die öffentlichen Statusseiten. Ein Proxy
-leitet die Statusdomain dorthin, etwa `https://status.example.com` → `http://uptime:3002`. Die Seiten liegen dann unter
+leitet die Statusdomain dorthin, etwa `https://status.example.com` → `http://pk95uptime:3002`. Die Seiten liegen dann unter
 `https://status.example.com/status/<slug>`.
 
 - Port 3002 liefert nur `/status`, `/status/<slug>`, `GET /api/public/status[/<slug>]` und die Dateien der öffentlichen

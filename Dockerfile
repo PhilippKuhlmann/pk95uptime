@@ -1,6 +1,6 @@
 # Stage 1: build the web interface (needs the dev dependencies).
 FROM node:26-slim AS build
-WORKDIR /app
+WORKDIR /opt/pk95uptime
 COPY package.json package-lock.json tsconfig.json ./
 RUN npm ci
 COPY shared ./shared
@@ -9,7 +9,7 @@ RUN npm run build
 
 # Stage 2: production dependencies only.
 FROM node:26-slim AS deps
-WORKDIR /app
+WORKDIR /opt/pk95uptime
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
@@ -20,7 +20,7 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends iputils-ping \
   && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /app
+WORKDIR /opt/pk95uptime
 # The release version (from the tag v1.2.3, see .github/workflows/image.yml). The app reports it
 # to PK95 Core in /core/manifest and /core/health; empty means the version in package.json.
 ARG VERSION=""
@@ -32,8 +32,8 @@ ENV NODE_ENV=production \
     PORT=3001
 
 COPY package.json ./
-COPY --from=deps /app/node_modules ./node_modules
-COPY --from=build /app/dist ./dist
+COPY --from=deps /opt/pk95uptime/node_modules ./node_modules
+COPY --from=build /opt/pk95uptime/dist ./dist
 COPY shared ./shared
 COPY server ./server
 

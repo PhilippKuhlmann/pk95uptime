@@ -5,14 +5,14 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=uptime
-Group=uptime
-WorkingDirectory=/opt/uptime
-ExecStart=/opt/uptime-node/bin/node server/index.ts
+User=pk95uptime
+Group=pk95uptime
+WorkingDirectory=/opt/pk95uptime
+ExecStart=/opt/pk95uptime-node/bin/node server/index.ts
 Environment=NODE_ENV=production
-Environment=DATA_DIR=/var/lib/uptime
-EnvironmentFile=/etc/uptime.env
-StateDirectory=uptime
+Environment=DATA_DIR=/var/lib/pk95uptime
+EnvironmentFile=/etc/pk95uptime.env
+StateDirectory=pk95uptime
 StateDirectoryMode=0700
 UMask=0077
 Restart=always
