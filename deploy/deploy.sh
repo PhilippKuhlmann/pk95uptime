@@ -43,7 +43,7 @@ if [[ -n $(git status --porcelain) ]]; then
   exit 1
 fi
 commit=$(git rev-parse --short HEAD)
-staging=/opt/uptime.new
+staging=/opt/pk95-uptime.new
 
 echo "Übertrage $commit nach $target ..."
 git archive --format=tar HEAD | ssh -o BatchMode=yes "$target" \
