@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs on the server as root, started by deploy.sh from the unpacked commit in /opt/pk95-uptime.new.
+# Runs on the server as root, started by deploy.sh from the unpacked commit in /opt/pk95uptime.new.
 # Node gets its own directory, so that other applications on the server keep their version.
 set -euo pipefail
 
@@ -8,14 +8,14 @@ dry_run=$2
 url=${3:-}
 
 node_version=v26.8.2
-service=pk95-uptime
-app=/opt/pk95-uptime
-staging=/opt/pk95-uptime.new
-previous=/opt/pk95-uptime.prev
-node_dir=/opt/pk95-uptime-node
-unit=/etc/systemd/system/pk95-uptime.service
-env_file=/etc/pk95-uptime.env
-data_dir=/var/lib/pk95-uptime
+service=pk95uptime
+app=/opt/pk95uptime
+staging=/opt/pk95uptime.new
+previous=/opt/pk95uptime.prev
+node_dir=/opt/pk95uptime-node
+unit=/etc/systemd/system/pk95uptime.service
+env_file=/etc/pk95uptime.env
+data_dir=/var/lib/pk95uptime
 
 # Installations up to version 1.3 used the bare name "uptime". They move over once: settings and
 # data are copied, the old service is stopped and only removed once the new one answers. If the new
@@ -95,7 +95,7 @@ if [[ $dry_run == 1 ]]; then
   fi
   if [[ -f $env_file ]]; then echo "$env_file vorhanden."; else echo "$env_file würde angelegt."; fi
   if [[ -f $unit ]]; then
-    if diff -u "$unit" deploy/pk95-uptime.service; then echo "Dienstdatei unverändert."; fi
+    if diff -u "$unit" deploy/pk95uptime.service; then echo "Dienstdatei unverändert."; fi
   else
     echo "Dienstdatei würde angelegt."
   fi
@@ -113,7 +113,7 @@ if [[ ! -f $env_file ]]; then
     cp -p "$old_env_file" "$env_file"
     copied_env=1
   else
-    sed "s#^PUBLIC_URL=.*#PUBLIC_URL=$url#" deploy/pk95-uptime.env.example > "$env_file"
+    sed "s#^PUBLIC_URL=.*#PUBLIC_URL=$url#" deploy/pk95uptime.env.example > "$env_file"
     chmod 644 "$env_file"
   fi
 fi
@@ -137,7 +137,7 @@ healthy() {
 }
 
 cd /
-cp "$staging/deploy/pk95-uptime.service" "$unit"
+cp "$staging/deploy/pk95uptime.service" "$unit"
 systemctl daemon-reload
 copied_data=0
 if [[ $legacy == 1 ]]; then

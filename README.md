@@ -74,13 +74,13 @@ Eigenständig bringt Uptime alles selbst mit: eigene Weboberfläche mit Anmeldun
 keine eigene IP. Seine Ports 3001 (Verwaltung, API, Push) und optional 3002 (nur Statusseiten) bleiben intern. Caddy
 davor holt das HTTPS-Zertifikat.
 
-Lege einen Ordner an, zum Beispiel `pk95-uptime`, mit diesen zwei Dateien.
+Lege einen Ordner an, zum Beispiel `pk95uptime`, mit diesen zwei Dateien.
 
 `compose.yaml`:
 
 ```yaml
 services:
-  pk95-uptime:
+  pk95uptime:
     image: ghcr.io/philippkuhlmann/pk95-uptime:1.3.0
     restart: unless-stopped
     environment:
@@ -89,7 +89,7 @@ services:
       RETENTION_DAYS: "30"                     # Tage mit Rohdaten, Tageswerte bleiben 400 Tage
       TZ: Europe/Berlin                        # Tagesgrenzen der Statistik
     volumes:
-      - pk95-uptime-data:/data
+      - pk95uptime-data:/data
     # Ping ohne Root: ICMP-Datagramm-Sockets, dazu nur NET_RAW als einzige Capability.
     sysctls:
       net.ipv4.ping_group_range: "0 2147483647"
@@ -102,7 +102,7 @@ services:
     image: caddy:2-alpine
     restart: unless-stopped
     depends_on:
-      pk95-uptime:
+      pk95uptime:
         condition: service_healthy
     ports:
       - "80:80"
@@ -114,7 +114,7 @@ services:
       - caddy_config:/config
 
 volumes:
-  pk95-uptime-data:
+  pk95uptime-data:
   caddy_data:
   caddy_config:
 ```
@@ -127,7 +127,7 @@ uptime.example.com {
 	@compressible not path /api/events
 	encode @compressible zstd gzip
 
-	reverse_proxy pk95-uptime:3001
+	reverse_proxy pk95uptime:3001
 }
 ```
 
@@ -137,7 +137,7 @@ Ersetze `uptime.example.com` an beiden Stellen durch deine Domain.
 
 ```sh
 docker compose up -d
-docker compose logs pk95-uptime | grep Setup-Token
+docker compose logs pk95uptime | grep Setup-Token
 ```
 
 Beim ersten Start gibt es noch keinen Administrator. Uptime schreibt deshalb einen Einmal-Token ins Log, damit niemand
@@ -150,14 +150,14 @@ Administrator entsteht ein neuer Token.
 
 ```caddyfile
 status.example.com {
-	reverse_proxy pk95-uptime:3002
+	reverse_proxy pk95uptime:3002
 }
 ```
 
 Über `status.example.com` sind dann nur die Statusseiten erreichbar, etwa `https://status.example.com/status/<adresse>`.
 Ohne diesen Schritt liegen sie unter `https://uptime.example.com/status/<adresse>`.
 
-**Daten:** Alles liegt im Volume `pk95-uptime-data` unter `/data`, die Datenbank ist `/data/uptime.db`.
+**Daten:** Alles liegt im Volume `pk95uptime-data` unter `/data`, die Datenbank ist `/data/uptime.db`.
 
 **Update:** Trage in `compose.yaml` die neue Version aus den
 [Releases](https://github.com/PhilippKuhlmann/pk95uptime/releases) ein und starte neu. Die Datenbank wird beim Start
