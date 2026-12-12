@@ -3,7 +3,7 @@
 Selbst gehostetes Monitoring für Websites, Server und Cronjobs: PK95 Uptime prüft deine Dienste rund um die Uhr, meldet
 Ausfälle sofort und zeigt deinen Kunden oder deinem Team auf öffentlichen Statusseiten, was läuft.
 
-Teil von PK95 – läuft eigenständig oder unter [PK95 Core](https://github.com/PhilippKuhlmann/pk95core).
+Teil von PK95 – läuft eigenständig oder unter [PK95 Core](https://github.com/PhilippKuhlmann/pk95core). Mehr auf [pk95.de](https://pk95.de/produkte/uptime/).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/monitors-dark.png">
