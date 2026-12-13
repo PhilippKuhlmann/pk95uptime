@@ -97,7 +97,7 @@ Lege einen Ordner an, zum Beispiel `pk95uptime`, mit diesen zwei Dateien.
 ```yaml
 services:
   pk95uptime:
-    image: ghcr.io/philippkuhlmann/pk95-uptime:1.5.0
+    image: ghcr.io/philippkuhlmann/pk95-uptime:1.5.1
     restart: unless-stopped
     environment:
       PUBLIC_URL: https://uptime.example.com   # Basis der Push-URLs, https setzt sichere Cookies
