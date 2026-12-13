@@ -113,7 +113,7 @@ if [[ ! -f $env_file ]]; then
     cp -p "$old_env_file" "$env_file"
     copied_env=1
   else
-    sed "s#^PUBLIC_URL=.*#PUBLIC_URL=$url#" deploy/pk95uptime.env.example > "$env_file"
+    sed -e "s#^PUBLIC_URL=.*#PUBLIC_URL=$url#" -e "s#^PK95_UI_URL=.*#PK95_UI_URL=$url#" deploy/pk95uptime.env.example > "$env_file"
     chmod 644 "$env_file"
   fi
 fi

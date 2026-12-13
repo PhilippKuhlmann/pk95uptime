@@ -1,6 +1,6 @@
 # PK95 UI-Kit (vendored)
 
-Copied from PK95 Core **v1.35.0**, `ui-kit/`:
+Copied from PK95 Core **v1.38.0**, `ui-kit/`:
 
 | Here | From Core |
 |---|---|
@@ -9,6 +9,8 @@ Copied from PK95 Core **v1.35.0**, `ui-kit/`:
 | `icons.json` | `ui-kit/dist/icons.json` (Heroicons outline, `name → path`) |
 | `../../public/ui/theme.js` | `ui-kit/dist/theme.js` (light/dark before the page draws) |
 | `../../public/ui/logos/uptime.svg` | `ui-kit/dist/logos/uptime.svg` |
+| `../../public/ui/` (all of it) | `ui-kit/dist/` complete (`pk95.css`, `pk95.js`, `icons.svg`, fonts, logos), copied as is |
+| `../lib/passkeys.ts`, `../admin/pages/Account.tsx`, passkey block in `../admin/Login.tsx` | `ui-kit/src/passkeys.js`, `templates/account.html`, `templates/login.html`: same paths, texts and 423 sequence, rebuilt in React |
 
 `web/src/styles/app.css` builds the stylesheet with Tailwind 4 from `theme.css` (the way the kit's
 README describes for apps that need their own classes). The components of

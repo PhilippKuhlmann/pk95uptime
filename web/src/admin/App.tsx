@@ -9,6 +9,7 @@ import { LoginPage } from './Login.tsx';
 import { ChannelsPage } from './pages/Channels.tsx';
 import { MonitorDetailPage } from './pages/MonitorDetail.tsx';
 import { MonitorsPage } from './pages/Monitors.tsx';
+import { AccountPage } from './pages/Account.tsx';
 import { SettingsPage } from './pages/Settings.tsx';
 import { StatusPagesPage } from './pages/StatusPages.tsx';
 import { consumePageFocus, linkHandler, navigate, useRoute, type Route } from './router.ts';
@@ -23,6 +24,7 @@ const TITLES: Record<Route['name'], string> = {
   'status-pages': 'Statusseiten',
   'status-page': 'Statusseiten',
   settings: 'Einstellungen',
+  account: 'Passkeys',
   login: 'Anmeldung',
   'not-found': 'Nicht gefunden',
 };
@@ -62,6 +64,8 @@ function Page({ route, auth, onLoggedOut }: { route: Route; auth: AuthState; onL
       return <StatusPagesPage editId={route.id} />;
     case 'settings':
       return <SettingsPage username={auth.username} onLoggedOut={onLoggedOut} />;
+    case 'account':
+      return <AccountPage />;
     default:
       return (
         <EmptyState message="Diese Seite gibt es nicht.">
@@ -103,7 +107,14 @@ function SignedIn({ auth, onLoggedOut }: { auth: AuthState; onLoggedOut: () => v
   };
 
   return (
-    <Shell nav={navItems(route)} user={auth.username ?? 'admin'} version={auth.version} onLogout={() => void logout()} onHome={linkHandler('/')}>
+    <Shell
+      nav={navItems(route)}
+      user={auth.username ?? 'admin'}
+      userLinks={[{ href: '/account', label: 'Passkeys', icon: 'key', onClick: linkHandler('/account') }]}
+      version={auth.version}
+      onLogout={() => void logout()}
+      onHome={linkHandler('/')}
+    >
       <ConnectionNotice />
       <Page route={route} auth={auth} onLoggedOut={onLoggedOut} />
     </Shell>

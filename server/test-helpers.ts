@@ -40,6 +40,7 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     host: '127.0.0.1',
     dataDir: tempDir(),
     publicUrl: null,
+    uiUrl: null,
     secureCookies: false,
     trustProxy: false,
     retentionDays: 30,

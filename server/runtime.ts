@@ -12,6 +12,7 @@ import type { ConcurrencyGate } from './ratelimit.ts';
 import { startRetention } from './retention.ts';
 import { Scheduler, type SchedulerOptions } from './scheduler.ts';
 import { StatusPageService } from './statuspage.ts';
+import { PasskeyService } from './passkeys.ts';
 
 const NOTIFY_DRAIN_MS = 3_000;
 
@@ -40,6 +41,7 @@ export function createRuntime(config: Config, overrides: RuntimeOverrides = {}) 
   const scheduler = new Scheduler({ monitors, channels, notifier, bus, now, alertSink, ...overrides.scheduler });
   const auth = new AuthService(db, now, overrides.credentialGate);
   const statusPage = new StatusPageService(db, monitors, now);
+  const passkeys = new PasskeyService(db, now);
 
   const healthy = (): boolean => {
     try {
@@ -55,7 +57,7 @@ export function createRuntime(config: Config, overrides: RuntimeOverrides = {}) 
     db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
   };
 
-  const app = createApp({ config, monitors, channels, notifier, scheduler, bus, auth, statusPage, now, healthy, checkpoint, ...overrides.app });
+  const app = createApp({ config, monitors, channels, notifier, scheduler, bus, auth, statusPage, passkeys, now, healthy, checkpoint, ...overrides.app });
 
   let stopRetention: (() => void) | null = null;
 

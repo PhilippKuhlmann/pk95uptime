@@ -122,6 +122,25 @@ export const MIGRATIONS: string[] = [
       CAST(unixepoch('subsec') * 1000 AS INTEGER)
     FROM settings WHERE key = 'status_page' AND json_valid(value);
   `,
+  // "Angemeldet bleiben" and passkeys. Sessions of before count as remembered; the password
+  // has to be confirmed again before passkeys can be added or removed.
+  `
+  ALTER TABLE sessions ADD COLUMN persistent INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE sessions ADD COLUMN password_confirmed_at INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE users ADD COLUMN webauthn_user_id TEXT;
+  CREATE TABLE passkeys (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    public_key BLOB NOT NULL,
+    counter INTEGER NOT NULL DEFAULT 0,
+    transports TEXT NOT NULL DEFAULT '[]',
+    aaguid TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX idx_passkeys_user ON passkeys(user_id);
+  `,
 ];
 
 export function transaction<T>(db: DatabaseSync, fn: () => T): T {

@@ -24,7 +24,12 @@ export function csrfMatches(header: string | undefined, cookie: string | undefin
   const b = Buffer.from(cookie);
   return a.length === b.length && timingSafeEqual(a, b);
 }
+/** "Angemeldet bleiben": the cookie lives 30 days, and so does the session (sliding). */
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+/** Without it the cookie ends with the browser, and the session after 12 hours without use. */
+export const SHORT_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+/** Adding or removing a passkey needs the password confirmed within this window. */
+export const PASSWORD_CONFIRM_WINDOW_MS = 15 * 60 * 1000;
 /** Sliding renewal writes at most once per hour, not on every request. */
 const SESSION_REFRESH_AFTER_MS = 60 * 60 * 1000;
 
@@ -73,7 +78,24 @@ export type Session = {
   username: string;
   /** The cookie lifetime was extended, so the cookie should be sent again. */
   renewed: boolean;
+  /** "Angemeldet bleiben": the cookie carries Max-Age, otherwise it ends with the browser. */
+  persistent: boolean;
+  /** Last password login or confirmation in this session (ms), 0 if never. */
+  passwordConfirmedAt: number;
 };
+
+export type SessionOptions = { persistent: boolean; passwordConfirmed: boolean };
+
+type SessionRow = {
+  token_hash: string;
+  user_id: string;
+  expires_at: number;
+  username: string;
+  persistent: number;
+  password_confirmed_at: number;
+};
+
+const ttlOf = (persistent: boolean): number => (persistent ? SESSION_TTL_MS : SHORT_SESSION_TTL_MS);
 
 type UserRow = { id: string; username: string; password_hash: string };
 
@@ -158,37 +180,62 @@ export class AuthService {
     return user && matches ? user.id : null;
   }
 
-  createSession(userId: string): string {
+  createSession(userId: string, options: SessionOptions): string {
     const token = randomBytes(32).toString('base64url');
     const now = this.now();
     this.db
-      .prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
-      .run(hashToken(token), userId, now, now + SESSION_TTL_MS);
+      .prepare(
+        'INSERT INTO sessions (token_hash, user_id, created_at, expires_at, persistent, password_confirmed_at) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run(hashToken(token), userId, now, now + ttlOf(options.persistent), options.persistent ? 1 : 0, options.passwordConfirmed ? now : 0);
     return token;
   }
 
-  private lookup(token: string): { token_hash: string; user_id: string; expires_at: number; username: string } | null {
+  private lookup(token: string): SessionRow | null {
     const row = this.db
       .prepare(
-        `SELECT s.token_hash, s.user_id, s.expires_at, u.username
+        `SELECT s.token_hash, s.user_id, s.expires_at, s.persistent, s.password_confirmed_at, u.username
          FROM sessions s JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = ? AND s.expires_at > ?`,
       )
-      .get(hashToken(token), this.now()) as { token_hash: string; user_id: string; expires_at: number; username: string } | undefined;
+      .get(hashToken(token), this.now()) as SessionRow | undefined;
     return row ?? null;
   }
 
-  /** Resolves a cookie value and extends the session (30 days, sliding). */
+  /** Resolves a cookie value and extends the session (30 days or 12 hours, sliding). */
   authenticate(token: string): Session | null {
     const row = this.lookup(token);
     if (!row) return null;
     const now = this.now();
+    const persistent = row.persistent === 1;
+    const ttl = ttlOf(persistent);
     let renewed = false;
-    if (row.expires_at - now < SESSION_TTL_MS - SESSION_REFRESH_AFTER_MS) {
-      this.db.prepare('UPDATE sessions SET expires_at = ? WHERE token_hash = ?').run(now + SESSION_TTL_MS, row.token_hash);
+    if (row.expires_at - now < ttl - SESSION_REFRESH_AFTER_MS) {
+      this.db.prepare('UPDATE sessions SET expires_at = ? WHERE token_hash = ?').run(now + ttl, row.token_hash);
       renewed = true;
     }
-    return { tokenHash: row.token_hash, userId: row.user_id, username: row.username, renewed };
+    return {
+      tokenHash: row.token_hash,
+      userId: row.user_id,
+      username: row.username,
+      renewed,
+      persistent,
+      passwordConfirmedAt: row.password_confirmed_at,
+    };
+  }
+
+  /** The password was entered again in this session (POST /account/confirm). */
+  confirmPassword(tokenHash: string): void {
+    this.db.prepare('UPDATE sessions SET password_confirmed_at = ? WHERE token_hash = ?').run(this.now(), tokenHash);
+  }
+
+  passwordConfirmedRecently(session: Session): boolean {
+    return session.passwordConfirmedAt > 0 && this.now() - session.passwordConfirmedAt < PASSWORD_CONFIRM_WINDOW_MS;
+  }
+
+  /** The id of the one interface user, for passkey logins. */
+  userById(userId: string): { id: string; username: string } | null {
+    return (this.db.prepare('SELECT id, username FROM users WHERE id = ?').get(userId) as { id: string; username: string } | undefined) ?? null;
   }
 
   /** Read-only variant for checks that must not extend the session. */

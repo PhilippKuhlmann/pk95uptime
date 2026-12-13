@@ -1,8 +1,12 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { browserSupportsWebAuthnAutofill, startAuthentication, WebAuthnAbortService } from '@simplewebauthn/browser';
 import type { AuthState } from '../../../shared/api.ts';
+import { Icon } from '../kit/icons.tsx';
 import { Button, ErrorBanner, FieldError, PasswordInput, TextInput } from '../kit/kit.tsx';
 import { APP_NAME, LOGO, ThemeToggle } from '../kit/Layout.tsx';
 import { ApiFailure, errorMessage } from '../lib/http.ts';
+import { explainPasskeyError, PASSKEY_PATHS, passkeyCancelled, passkeyRequest, passkeysUsable } from '../lib/passkeys.ts';
+import type { PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import { api } from './api.ts';
 
 type Props = { setupRequired: boolean; version: string; onAuthenticated: (state: AuthState) => void };
@@ -11,17 +15,116 @@ const LABEL = 'block font-mono text-[11px] uppercase tracking-[0.12em] text-gray
 const TAGLINE = 'Überwacht Webseiten, Server und Dienste, meldet Ausfälle und zeigt sie auf Statusseiten.';
 
 /**
- * The login page of the UI kit (ui-kit/templates/login.html). Before the first login it creates the
- * admin account with the one-time setup token from the server log.
+ * "oder" and "Mit Passkey anmelden" below the form (pk95PasskeyLogin of the UI kit): shown only when
+ * the server offers passkeys and the browser can. The browser also suggests the passkey in the user
+ * name field (conditional UI).
+ */
+function PasskeyLogin({ remember, onSignedIn }: { remember: boolean; onSignedIn: () => Promise<void> }) {
+  const [bereit, setBereit] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [fehler, setFehler] = useState('');
+  const ready = useRef(false);
+  const rememberRef = useRef(remember);
+  rememberRef.current = remember;
+
+  const pruefen = async (useBrowserAutofill: boolean): Promise<boolean> => {
+    let answered = false;
+    try {
+      const { options } = await passkeyRequest<{ options: PublicKeyCredentialRequestOptionsJSON }>('GET', PASSKEY_PATHS.loginOptions);
+      const credential = await startAuthentication({ optionsJSON: options, useBrowserAutofill });
+      answered = true;
+      await passkeyRequest('POST', PASSKEY_PATHS.login, { credential, remember: rememberRef.current });
+      await onSignedIn();
+      return true;
+    } catch (e) {
+      // A failed suggestion stays silent until the user picked a passkey.
+      if (!passkeyCancelled(e) && (answered || !useBrowserAutofill)) {
+        setFehler(explainPasskeyError(e, 'Dieser Passkey gilt hier nicht (mehr). Melde dich mit deinem Passwort an und lege ihn neu an.'));
+      }
+      return false;
+    }
+  };
+
+  const vorschlagen = async (): Promise<void> => {
+    if (!ready.current || !(await browserSupportsWebAuthnAutofill())) return;
+    await pruefen(true);
+  };
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      if (!passkeysUsable()) return;
+      try {
+        await passkeyRequest('GET', PASSKEY_PATHS.loginOptions);
+      } catch {
+        return;
+      }
+      if (!active) return;
+      ready.current = true;
+      setBereit(true);
+      void vorschlagen();
+    })();
+    return () => {
+      active = false;
+      ready.current = false;
+      WebAuthnAbortService.cancelCeremony();
+    };
+    // Once per page: the suggestion runs in the background until a passkey is picked.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const anmelden = async () => {
+    setBusy(true);
+    setFehler('');
+    const done = await pruefen(false);
+    if (done) return;
+    setBusy(false);
+    void vorschlagen();
+  };
+
+  if (!bereit) return null;
+  return (
+    <div data-passkey-login>
+      <div className="my-5 flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400">
+        <span className="h-px flex-1 bg-gray-200 dark:bg-gray-700" />
+        oder
+        <span className="h-px flex-1 bg-gray-200 dark:bg-gray-700" />
+      </div>
+      <Button color="gray" size="blatt" onClick={() => void anmelden()} disabled={busy}>
+        <Icon name="key" className="h-5 w-5" />
+        Mit Passkey anmelden
+      </Button>
+      {fehler && (
+        <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">
+          {fehler}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The login page of the UI kit (ui-kit/templates/login.html): password, "Angemeldet bleiben" and
+ * passkey. Before the first login it creates the admin account with the one-time setup token from
+ * the server log.
  */
 export function LoginPage({ setupRequired, version, onAuthenticated }: Props) {
   const [setupToken, setSetupToken] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [remember, setRemember] = useState(false);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
+
+  const onPasskeySignedIn = async () => {
+    try {
+      onAuthenticated(await api.auth.state());
+    } catch {
+      window.location.assign('/');
+    }
+  };
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -32,7 +135,7 @@ export function LoginPage({ setupRequired, version, onAuthenticated }: Props) {
     try {
       const state = setupRequired
         ? await api.auth.setup({ setupToken: setupToken.trim(), username: username.trim(), password })
-        : await api.auth.login({ username: username.trim(), password });
+        : await api.auth.login({ username: username.trim(), password, remember });
       onAuthenticated(state);
     } catch (cause) {
       if (cause instanceof ApiFailure && Object.keys(cause.fields).length > 0) setFields(cause.fields);
@@ -112,7 +215,7 @@ export function LoginPage({ setupRequired, version, onAuthenticated }: Props) {
                   onChange={(event) => setUsername(event.target.value)}
                   invalid={Boolean(fields.username)}
                   aria-describedby={fields.username ? 'username-error' : undefined}
-                  autoComplete="username"
+                  autoComplete={setupRequired ? 'username' : 'username webauthn'}
                   required
                   autoFocus={!setupRequired}
                 />
@@ -142,10 +245,27 @@ export function LoginPage({ setupRequired, version, onAuthenticated }: Props) {
                 <FieldError message={fields.password} id="password-error" />
               </div>
 
+              {!setupRequired && (
+                <label htmlFor="remember_me" className="mt-5 inline-flex w-fit cursor-pointer items-center">
+                  <input
+                    id="remember_me"
+                    type="checkbox"
+                    name="remember"
+                    value="1"
+                    checked={remember}
+                    onChange={(event) => setRemember(event.target.checked)}
+                    className="rounded border-gray-300 text-cerulean-600 shadow-xs focus:ring-cerulean-500"
+                  />
+                  <span className="ml-2 text-sm text-gray-600 dark:text-gray-300">Angemeldet bleiben</span>
+                </label>
+              )}
+
               <Button type="submit" size="blatt" className="mt-7" disabled={busy} busy={busy}>
                 {setupRequired ? 'Konto anlegen' : 'Anmelden'}
               </Button>
             </form>
+
+            {!setupRequired && <PasskeyLogin remember={remember} onSignedIn={onPasskeySignedIn} />}
           </div>
 
           <div className="border-t border-chathams-blue-100 px-6 py-4 text-sm leading-relaxed text-gray-500 dark:border-gray-700 dark:text-gray-400">{TAGLINE}</div>

@@ -321,7 +321,8 @@ export type AuthState = {
   version: string;
 };
 export type SetupInput = { setupToken: string; username: string; password: string };
-export type LoginInput = { username: string; password: string };
+/** remember: "Angemeldet bleiben", the session lasts 30 days instead of ending with the browser. */
+export type LoginInput = { username: string; password: string; remember?: boolean };
 export type PasswordChangeInput = { currentPassword: string; newPassword: string };
 
 // ── Errors and live events ───────────────────────────────────────────────
