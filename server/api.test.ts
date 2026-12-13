@@ -244,6 +244,28 @@ describe('sessions and passwords', () => {
     assert.equal((await client.json('GET', '/api/monitors')).status, 401);
   });
 
+  test('"Angemeldet bleiben" survives a restart; the database holds only the SHA-256 of the cookie', async () => {
+    const dataDir = tempDir();
+    const first = await freshServer({ config: { dataDir } });
+    await setupAdmin(first);
+    const client = new Client(first.url);
+    assert.equal((await client.json('POST', '/api/auth/login', { username: 'admin', password: TEST_PASSWORD, remember: true })).status, 200);
+    const token = (client.cookie as string).split('=')[1] as string;
+    const hash = createHash('sha256').update(token).digest('hex');
+    const rows = first.runtime.db.prepare('SELECT token_hash FROM sessions').all() as { token_hash: string }[];
+    assert.ok(rows.some((row) => row.token_hash === hash), 'the hash of the cookie is stored');
+    assert.ok(rows.every((row) => row.token_hash !== token && !row.token_hash.includes(token)), 'the cookie value itself is not');
+    await first.close();
+
+    // Same data volume, new process: the browser keeps its cookie and is still signed in.
+    const second = await freshServer({ config: { dataDir } });
+    const again = new Client(second.url);
+    again.cookie = client.cookie;
+    const state = await again.json<AuthState>('GET', '/api/auth/state');
+    assert.equal(state.body.authenticated, true);
+    assert.equal((await again.json('GET', '/api/monitors')).status, 200);
+  });
+
   test('expired sessions are refused', async () => {
     const client = new Client(server.url);
     await client.json('POST', '/api/auth/login', { username: 'admin', password: 'neues-langes-passwort' });
