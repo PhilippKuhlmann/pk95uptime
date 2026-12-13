@@ -11,6 +11,11 @@ export type Config = {
   dataDir: string;
   /** Normalised without trailing slash. Null when PUBLIC_URL is not set. */
   publicUrl: string | null;
+  /**
+   * HTTPS address of the own interface (PK95_UI_URL), for passkeys: relying party id = host,
+   * expected origin = origin. Null when unset or not https; then every passkey path answers 404.
+   */
+  uiUrl: { origin: string; rpId: string } | null;
   secureCookies: boolean;
   trustProxy: boolean;
   retentionDays: number;
@@ -63,6 +68,18 @@ function parsePublicUrl(raw: string | undefined): string | null {
   return `${url.origin}${url.pathname}`.replace(/\/+$/, '');
 }
 
+function parseUiUrl(raw: string | undefined): { origin: string; rpId: string } | null {
+  if (!raw) return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error('PK95_UI_URL is not a valid URL');
+  }
+  if (url.protocol !== 'https:') return null;
+  return { origin: url.origin, rpId: url.hostname };
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const publicUrl = parsePublicUrl(env.PUBLIC_URL);
   const port = parseIntInRange('PORT', env.PORT, 3001, 0, 65535);
@@ -74,6 +91,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     host: env.HOST || '0.0.0.0',
     dataDir: resolve(env.DATA_DIR || './data'),
     publicUrl,
+    uiUrl: parseUiUrl(env.PK95_UI_URL),
     secureCookies: publicUrl?.startsWith('https://') ?? false,
     trustProxy: env.TRUST_PROXY === '1',
     retentionDays: parseIntInRange('RETENTION_DAYS', env.RETENTION_DAYS, 30, 1, 3650),

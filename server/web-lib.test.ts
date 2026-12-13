@@ -62,6 +62,8 @@ describe('parseRoute', () => {
   test('status pages: the list, one page, and the old single address', () => {
     assert.deepEqual(parseRoute('/login'), { name: 'login' });
     assert.deepEqual(parseRoute('/login/'), { name: 'login' });
+    assert.deepEqual(parseRoute('/account'), { name: 'account' });
+    assert.deepEqual(parseRoute('/account/passkeys'), { name: 'not-found' });
     assert.deepEqual(parseRoute('/status-pages'), { name: 'status-pages' });
     assert.deepEqual(parseRoute('/status-page'), { name: 'status-pages' });
     assert.deepEqual(parseRoute('/status-pages/abc'), { name: 'status-page', id: 'abc' });

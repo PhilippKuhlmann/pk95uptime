@@ -7,7 +7,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
 import type { ApiError, AuthState, Channel, GroupRenameResult, MonitorDetail, MonitorInput, MonitorListItem, MonitorSummary, MonitorTestInput, StatusPageConfig, StatusPageInput } from '../shared/api.ts';
-import { CSRF_COOKIE, CSRF_HEADER, CSRF_TTL_S, csrfMatches, newCsrfToken, SESSION_COOKIE, SESSION_TTL_MS, type AuthService, type Session } from './auth.ts';
+import { CSRF_COOKIE, CSRF_HEADER, CSRF_TTL_S, csrfMatches, newCsrfToken, SESSION_COOKIE, SESSION_TTL_MS, type AuthService, type Session, type SessionOptions } from './auth.ts';
 import { ChannelValidationError, type ChannelStore } from './channels.ts';
 import { runChecker } from './checks/index.ts';
 import type { Checker } from './checks/common.ts';
@@ -39,6 +39,8 @@ import {
   telegramChatsSchema,
 } from './schemas.ts';
 import { MAX_STATUS_PAGES, type StatusPageService } from './statuspage.ts';
+import { registerPasskeyRoutes } from './passkey-routes.ts';
+import { ChallengeStore, type PasskeyService } from './passkeys.ts';
 
 const MAX_BODY_BYTES = 256 * 1024;
 const SSE_MAX_QUEUE = 1000;
@@ -64,7 +66,7 @@ const CORE_BLOCKED_AUTH_PATHS = new Set(['/api/auth/setup', '/api/auth/login', '
 /** Pages of the web app that stay public in Core mode (same pattern as web/src/main.tsx). */
 const PUBLIC_PAGE = /^\/status(?:\/[^/]+)?\/?$/;
 /** Requests authenticated with Core's service token act as this session. */
-const CORE_SESSION: Session = { tokenHash: 'pk95-core', userId: 'pk95-core', username: 'PK95 Core', renewed: false };
+const CORE_SESSION: Session = { tokenHash: 'pk95-core', userId: 'pk95-core', username: 'PK95 Core', renewed: false, persistent: false, passwordConfirmedAt: 0 };
 
 export type AppDeps = {
   config: Config;
@@ -75,6 +77,8 @@ export type AppDeps = {
   bus: EventBus;
   auth: AuthService;
   statusPage: StatusPageService;
+  passkeys: PasskeyService;
+  challenges?: ChallengeStore;
   attempts?: AttemptGuard;
   pushLimiter?: RateLimiter;
   check?: Checker<MonitorConfig>;
@@ -85,11 +89,11 @@ export type AppDeps = {
   checkpoint?: () => void;
 };
 
-type AppEnv = { Variables: { session: Session } };
-type Ctx = Context<AppEnv>;
+export type AppEnv = { Variables: { session: Session } };
+export type Ctx = Context<AppEnv>;
 
-class HttpError extends Error {
-  readonly status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 429 | 502;
+export class HttpError extends Error {
+  readonly status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 422 | 423 | 429 | 502;
   readonly fields?: Record<string, string>;
   readonly retryAfterMs?: number;
   readonly code?: string;
@@ -187,18 +191,52 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
 
   const baseUrl = (c: Ctx): string => config.publicUrl ?? new URL(c.req.url).origin;
 
-  const startSession = (c: Ctx, userId: string): void => {
-    writeSessionCookie(c, auth.createSession(userId));
+  const startSession = (c: Ctx, userId: string, options: SessionOptions): void => {
+    writeSessionCookie(c, auth.createSession(userId, options), options.persistent);
   };
 
-  const writeSessionCookie = (c: Ctx, token: string): void => {
+  /** "Angemeldet bleiben": Max-Age of 30 days. Otherwise a session cookie that ends with the browser. */
+  const writeSessionCookie = (c: Ctx, token: string, persistent: boolean): void => {
     setCookie(c, SESSION_COOKIE, token, {
       httpOnly: true,
       sameSite: 'Strict',
       secure: config.secureCookies,
       path: '/',
-      maxAge: Math.floor(SESSION_TTL_MS / 1000),
+      ...(persistent ? { maxAge: Math.floor(SESSION_TTL_MS / 1000) } : {}),
     });
+  };
+
+  /** A cross-site form can only send a few content types, and a browser always names the origin of a cross-site fetch. */
+  const assertJsonSameOrigin = (c: Ctx, requireJson = true): void => {
+    const contentType = (c.req.header('content-type') ?? '').split(';')[0]?.trim().toLowerCase();
+    if (requireJson && contentType !== 'application/json') {
+      throw new HttpError(415, 'Die Anfrage muss als application/json gesendet werden');
+    }
+    const origin = c.req.header('origin');
+    if (origin !== undefined) {
+      let allowed = false;
+      try {
+        const parsed = new URL(origin);
+        allowed = parsed.origin === publicOrigin || parsed.origin === config.uiUrl?.origin || parsed.host === (c.req.header('host') ?? '').toLowerCase();
+      } catch {
+        allowed = false;
+      }
+      if (!allowed) throw new HttpError(403, 'Anfrage von fremder Herkunft abgelehnt');
+    }
+  };
+
+  const assertCsrf = (c: Ctx): void => {
+    if (!csrfMatches(c.req.header(CSRF_HEADER), getCookie(c, CSRF_COOKIE))) {
+      throw new HttpError(403, 'Die Sitzung ist abgelaufen. Bitte die Seite neu laden.', { code: 'csrf' });
+    }
+  };
+
+  /** The session of the cookie, extended and re-sent when renewed; null without one. */
+  const cookieSession = (c: Ctx): Session | null => {
+    const token = getCookie(c, SESSION_COOKIE);
+    const session = token ? auth.authenticate(token) : null;
+    if (token && session?.renewed) writeSessionCookie(c, token, session.persistent);
+    return session;
   };
 
   const reserveAttempt = (c: Ctx, scope: string): (() => void) => {
@@ -286,21 +324,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || c.req.path.startsWith('/api/push/')) {
       return next();
     }
-    const contentType = (c.req.header('content-type') ?? '').split(';')[0]?.trim().toLowerCase();
-    if (contentType !== 'application/json') {
-      throw new HttpError(415, 'Die Anfrage muss als application/json gesendet werden');
-    }
-    const origin = c.req.header('origin');
-    if (origin !== undefined) {
-      let allowed = false;
-      try {
-        const parsed = new URL(origin);
-        allowed = parsed.origin === publicOrigin || parsed.host === (c.req.header('host') ?? '').toLowerCase();
-      } catch {
-        allowed = false;
-      }
-      if (!allowed) throw new HttpError(403, 'Anfrage von fremder Herkunft abgelehnt');
-    }
+    assertJsonSameOrigin(c);
     return next();
   });
 
@@ -319,10 +343,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
       c.set('session', CORE_SESSION);
       return next();
     }
-    const token = getCookie(c, SESSION_COOKIE);
-    const session = token ? auth.authenticate(token) : null;
-    if (!token || !session) throw new HttpError(401, 'Bitte zuerst anmelden');
-    if (session.renewed) writeSessionCookie(c, token);
+    const session = cookieSession(c);
+    if (!session) throw new HttpError(401, 'Bitte zuerst anmelden');
     c.set('session', session);
     return next();
   });
@@ -332,9 +354,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.use('/api/*', async (c, next) => {
     const method = c.req.method;
     if (config.core || method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || c.req.path.startsWith('/api/push/')) return next();
-    if (!csrfMatches(c.req.header(CSRF_HEADER), getCookie(c, CSRF_COOKIE))) {
-      throw new HttpError(403, 'Die Sitzung ist abgelaufen. Bitte die Seite neu laden.', { code: 'csrf' });
-    }
+    assertCsrf(c);
     return next();
   });
 
@@ -428,7 +448,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
       auth.restoreSetupToken(token);
       throw err;
     }
-    startSession(c, userId);
+    startSession(c, userId, { persistent: false, passwordConfirmed: true });
     log.info('Ersteinrichtung abgeschlossen');
     return c.json<AuthState>({ setupRequired: false, authenticated: true, username: input.username, csrfToken: getCookie(c, CSRF_COOKIE) ?? null, version: APP_VERSION });
   });
@@ -442,7 +462,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
       throw new HttpError(401, 'Benutzername oder Passwort ist falsch');
     }
     refund();
-    startSession(c, userId);
+    startSession(c, userId, { persistent: input.remember === true, passwordConfirmed: true });
     return c.json<AuthState>({ setupRequired: false, authenticated: true, username: input.username, csrfToken: getCookie(c, CSRF_COOKIE) ?? null, version: APP_VERSION });
   });
 
@@ -762,6 +782,22 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
 
   app.all('/core/*', () => {
     throw new HttpError(404, 'Diese Route gibt es nicht');
+  });
+
+  // ── Passkeys (own interface only) ────────────────────────────────────
+
+  registerPasskeyRoutes(app, {
+    config,
+    auth,
+    passkeys: deps.passkeys,
+    challenges: deps.challenges ?? new ChallengeStore(now),
+    assertJsonSameOrigin,
+    assertCsrf,
+    cookieSession,
+    startSession,
+    reserveAttempt,
+    checkPassword,
+    clientIp,
   });
 
   // ── Fallthrough ──────────────────────────────────────────────────────

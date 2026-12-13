@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { before, describe, test } from 'node:test';
@@ -137,13 +138,13 @@ describe('sessions and passwords', () => {
 
   test('the cookie is HttpOnly and SameSite=Strict, and the database only holds a hash', async () => {
     const client = new Client(server.url);
-    const { response } = await client.json('POST', '/api/auth/login', { username: 'admin', password: TEST_PASSWORD });
+    const { response } = await client.json('POST', '/api/auth/login', { username: 'admin', password: TEST_PASSWORD, remember: true });
     const cookie = response.headers.get('set-cookie') ?? '';
     assert.match(cookie, /^uptime_session=/);
     assert.match(cookie, /HttpOnly/);
     assert.match(cookie, /SameSite=Strict/);
     assert.match(cookie, /Path=\//);
-    assert.match(cookie, /Max-Age=2592000/);
+    assert.match(cookie, /Max-Age=2592000/, '"Angemeldet bleiben": 30 days');
     assert.doesNotMatch(cookie, /Secure/);
 
     const token = (client.cookie as string).split('=')[1] as string;
@@ -209,13 +210,60 @@ describe('sessions and passwords', () => {
 
   test('sessions slide: an old session is extended and the cookie is sent again', async () => {
     const client = new Client(server.url);
-    await client.json('POST', '/api/auth/login', { username: 'admin', password: 'neues-langes-passwort' });
+    await client.json('POST', '/api/auth/login', { username: 'admin', password: 'neues-langes-passwort', remember: true });
     const db = server.runtime.db;
     db.prepare('UPDATE sessions SET expires_at = ?').run(Date.now() + 10 * DAY_MS);
     const { response } = await client.json('GET', '/api/monitors');
     assert.match(response.headers.get('set-cookie') ?? '', /Max-Age=2592000/);
     const row = db.prepare('SELECT MAX(expires_at) AS expires_at FROM sessions').get() as { expires_at: number };
     assert.ok(row.expires_at > Date.now() + 29 * DAY_MS);
+  });
+
+  test('without "Angemeldet bleiben" the cookie ends with the browser and the session after 12 hours without use', async () => {
+    const client = new Client(server.url);
+    const { response } = await client.json('POST', '/api/auth/login', { username: 'admin', password: 'neues-langes-passwort' });
+    const cookie = response.headers.get('set-cookie') ?? '';
+    assert.match(cookie, /^uptime_session=/);
+    assert.doesNotMatch(cookie, /Max-Age|Expires/);
+    const db = server.runtime.db;
+    const token = (client.cookie as string).split('=')[1] as string;
+    const hash = createHash('sha256').update(token).digest('hex');
+    const row = db.prepare('SELECT expires_at, persistent FROM sessions WHERE token_hash = ?').get(hash) as { expires_at: number; persistent: number };
+    assert.equal(row.persistent, 0);
+    assert.ok(row.expires_at <= Date.now() + 12 * 60 * 60 * 1000 && row.expires_at > Date.now() + 11 * 60 * 60 * 1000);
+
+    // Sliding: renewed for 12 hours, the cookie again without Max-Age.
+    db.prepare('UPDATE sessions SET expires_at = ? WHERE token_hash = ?').run(Date.now() + 60 * 60 * 1000, hash);
+    const renewed = await client.json('GET', '/api/monitors');
+    assert.equal(renewed.status, 200);
+    assert.doesNotMatch(renewed.response.headers.get('set-cookie') ?? '', /Max-Age/);
+    const after = db.prepare('SELECT expires_at FROM sessions WHERE token_hash = ?').get(hash) as { expires_at: number };
+    assert.ok(after.expires_at > Date.now() + 11 * 60 * 60 * 1000 && after.expires_at <= Date.now() + 12 * 60 * 60 * 1000);
+
+    db.prepare('UPDATE sessions SET expires_at = ? WHERE token_hash = ?').run(Date.now() - 1, hash);
+    assert.equal((await client.json('GET', '/api/monitors')).status, 401);
+  });
+
+  test('"Angemeldet bleiben" survives a restart; the database holds only the SHA-256 of the cookie', async () => {
+    const dataDir = tempDir();
+    const first = await freshServer({ config: { dataDir } });
+    await setupAdmin(first);
+    const client = new Client(first.url);
+    assert.equal((await client.json('POST', '/api/auth/login', { username: 'admin', password: TEST_PASSWORD, remember: true })).status, 200);
+    const token = (client.cookie as string).split('=')[1] as string;
+    const hash = createHash('sha256').update(token).digest('hex');
+    const rows = first.runtime.db.prepare('SELECT token_hash FROM sessions').all() as { token_hash: string }[];
+    assert.ok(rows.some((row) => row.token_hash === hash), 'the hash of the cookie is stored');
+    assert.ok(rows.every((row) => row.token_hash !== token && !row.token_hash.includes(token)), 'the cookie value itself is not');
+    await first.close();
+
+    // Same data volume, new process: the browser keeps its cookie and is still signed in.
+    const second = await freshServer({ config: { dataDir } });
+    const again = new Client(second.url);
+    again.cookie = client.cookie;
+    const state = await again.json<AuthState>('GET', '/api/auth/state');
+    assert.equal(state.body.authenticated, true);
+    assert.equal((await again.json('GET', '/api/monitors')).status, 200);
   });
 
   test('expired sessions are refused', async () => {
@@ -1807,7 +1855,7 @@ describe('storage and config', () => {
     const mode = server.runtime.db.prepare('PRAGMA journal_mode').get() as { journal_mode: string };
     assert.equal(mode.journal_mode, 'wal');
     const version = server.runtime.db.prepare('PRAGMA user_version').get() as { user_version: number };
-    assert.equal(version.user_version, 3);
+    assert.equal(version.user_version, 4);
   });
 
   test('config defaults and validation', () => {

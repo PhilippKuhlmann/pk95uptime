@@ -23,6 +23,10 @@ export function setCsrfToken(token: string | null): void {
   csrfToken = token;
 }
 
+export function getCsrfToken(): string {
+  return csrfToken ?? '';
+}
+
 async function refreshCsrfToken(): Promise<void> {
   const response = await fetch('/api/auth/state', { credentials: 'same-origin' });
   if (response.ok) csrfToken = ((await response.json()) as { csrfToken: string | null }).csrfToken;

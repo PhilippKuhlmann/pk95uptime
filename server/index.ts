@@ -25,6 +25,10 @@ function main(): void {
     log.info(`Setup-Token für die Ersteinrichtung: ${setupToken}`);
   }
 
+  if (!config.core && process.env.PK95_UI_URL && !config.uiUrl) {
+    log.warn('PK95_UI_URL beginnt nicht mit https://: Passkeys bleiben aus.');
+  }
+
   runtime.auth.warmUp();
   runtime.start();
 

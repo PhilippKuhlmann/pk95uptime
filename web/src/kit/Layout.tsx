@@ -84,7 +84,9 @@ function NavLink({ item, onNavigate }: { item: NavItem; onNavigate: () => void }
   );
 }
 
-function UserMenu({ user, onLogout }: { user: string; onLogout: () => void }) {
+export type MenuLink = { href: string; label: string; icon: IconName; onClick?: (event: MouseEvent<HTMLAnchorElement>) => void };
+
+function UserMenu({ user, links, onLogout }: { user: string; links: MenuLink[]; onLogout: () => void }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -128,6 +130,25 @@ function UserMenu({ user, onLogout }: { user: string; onLogout: () => void }) {
             <p className="truncate text-sm text-gray-900 dark:text-gray-100">Angemeldet als</p>
             <p className="mt-0.5 truncate font-mono text-xs text-gray-500 dark:text-gray-400">{user}</p>
           </div>
+          {links.length > 0 && (
+            <ul className="py-1">
+              {links.map((link) => (
+                <li key={link.href}>
+                  <a
+                    className="flex items-center gap-2.5 px-4 py-2 text-sm text-gray-700 transition-colors hover:bg-chathams-blue-50 hover:text-cerulean-700 dark:text-gray-300 dark:hover:bg-gray-700"
+                    href={link.href}
+                    onClick={(event) => {
+                      setOpen(false);
+                      link.onClick?.(event);
+                    }}
+                  >
+                    <Icon name={link.icon} className="h-4 w-4 shrink-0 text-gray-400" />
+                    {link.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="border-t border-chathams-blue-100 py-1 dark:border-gray-700">
             <button
               type="button"
@@ -150,6 +171,8 @@ function UserMenu({ user, onLogout }: { user: string; onLogout: () => void }) {
 type ShellProps = {
   nav: NavItem[];
   user: string;
+  /** Entries of the user menu above "Abmelden", e.g. "Passkeys". */
+  userLinks?: MenuLink[];
   version: string;
   onLogout: () => void;
   onHome: (event: MouseEvent<HTMLAnchorElement>) => void;
@@ -165,7 +188,7 @@ function storedCollapsed(): boolean {
 }
 
 /** layout.html: the frame of every signed-in page. */
-export function Shell({ nav, user, version, onLogout, onHome, children }: ShellProps) {
+export function Shell({ nav, user, userLinks = [], version, onLogout, onHome, children }: ShellProps) {
   const [collapsed, setCollapsed] = useState(storedCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -207,7 +230,7 @@ export function Shell({ nav, user, version, onLogout, onHome, children }: ShellP
         </div>
         <div className="flex shrink-0 items-center gap-1 max-[480px]:gap-0">
           <ThemeToggle />
-          <UserMenu user={user} onLogout={onLogout} />
+          <UserMenu user={user} links={userLinks} onLogout={onLogout} />
         </div>
       </nav>
 

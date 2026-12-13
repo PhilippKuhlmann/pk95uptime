@@ -23,6 +23,8 @@ Teil von PK95 – läuft eigenständig oder unter [PK95 Core](https://github.com
   Gruppen. Die echten Ziele bleiben verborgen.
 - **Statusseiten auf eigener Domain:** ein eigener Port nur für die Statusseiten, die Verwaltung bleibt intern.
 - **Gruppen:** Monitore nach Gruppen ordnen, umbenennen und zusammenführen.
+- **Anmeldung mit Passkey:** eigenständig mit Fingerabdruck, Gesicht oder Geräte-PIN statt Passwort, dazu „Angemeldet
+  bleiben“ für 30 Tage. Unter Core meldest du dich bei Core an.
 - **Klein und sparsam:** ein Container mit SQLite, keine externe Datenbank.
 
 ## Screenshots
@@ -41,6 +43,20 @@ der Monitore. Unter Core erscheinen dieselben Seiten in Core selbst.
 </picture>
 
 Eine öffentliche Statusseite mit Beispieldaten, so wie Besucher sie sehen.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/login-dark.png">
+  <img alt="PK95 Uptime: Anmeldung mit Passkey" src="docs/screenshots/login-light.png">
+</picture>
+
+Die Anmeldung der eigenständigen Oberfläche mit „Angemeldet bleiben“ und Passkey.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/account-dark.png">
+  <img alt="PK95 Uptime: Passkeys verwalten" src="docs/screenshots/account-light.png">
+</picture>
+
+Unter „Passkeys“ im Benutzermenü legst du Passkeys an und entfernst sie wieder.
 
 ## Installation über PK95 Core (empfohlen)
 
@@ -81,10 +97,11 @@ Lege einen Ordner an, zum Beispiel `pk95uptime`, mit diesen zwei Dateien.
 ```yaml
 services:
   pk95uptime:
-    image: ghcr.io/philippkuhlmann/pk95-uptime:1.3.0
+    image: ghcr.io/philippkuhlmann/pk95-uptime:1.5.0
     restart: unless-stopped
     environment:
       PUBLIC_URL: https://uptime.example.com   # Basis der Push-URLs, https setzt sichere Cookies
+      PK95_UI_URL: https://uptime.example.com  # Adresse der Oberfläche, schaltet Passkeys ein
       TRUST_PROXY: "1"                         # Caddy ist der einzige Weg hinein und setzt X-Forwarded-For
       RETENTION_DAYS: "30"                     # Tage mit Rohdaten, Tageswerte bleiben 400 Tage
       TZ: Europe/Berlin                        # Tagesgrenzen der Statistik
@@ -157,7 +174,18 @@ status.example.com {
 Über `status.example.com` sind dann nur die Statusseiten erreichbar, etwa `https://status.example.com/status/<adresse>`.
 Ohne diesen Schritt liegen sie unter `https://uptime.example.com/status/<adresse>`.
 
-**Daten:** Alles liegt im Volume `pk95uptime-data` unter `/data`, die Datenbank ist `/data/uptime.db`.
+**Passkeys und „Angemeldet bleiben“:** Passkeys gibt es nur, wenn `PK95_UI_URL` gesetzt ist: die Adresse, unter der du
+die Oberfläche im Browser öffnest, mit `https://`, etwa `https://uptime.example.com`. Meist ist das derselbe Wert wie
+`PUBLIC_URL`; Uptime liest für Passkeys aber nur `PK95_UI_URL`. Ein Passkey gilt nur für diese Domain: Ändert sie sich,
+legst du die Passkeys neu an. Ohne die Variable (oder mit `http://`) antworten alle Passkey-Pfade mit 404, die Anmeldeseite
+zeigt dann nur Benutzername und Passwort. Passkeys legst du nach der Anmeldung unter „Passkeys“ im Benutzermenü an
+(`/account`). Dafür fragt Uptime einmal dein Passwort ab, wenn du es nicht in den letzten 15 Minuten eingegeben hast.
+Das Passwort bleibt als Ersatz gültig. Mit „Angemeldet bleiben“ gilt die Sitzung 30 Tage ab der letzten Nutzung, ohne
+endet sie mit dem Browser oder nach 12 Stunden ohne Nutzung. Unter PK95 Core und auf dem Port für die Statusseiten gibt
+es keine Passkeys.
+
+**Daten:** Alles liegt im Volume `pk95uptime-data` unter `/data`, die Datenbank ist `/data/uptime.db`. Dort liegen auch
+die Passkeys (nur die öffentlichen Schlüssel).
 
 **Update:** Trage in `compose.yaml` die neue Version aus den
 [Releases](https://github.com/PhilippKuhlmann/pk95uptime/releases) ein und starte neu. Die Datenbank wird beim Start
@@ -189,6 +217,7 @@ Weitere Wege und Themen in [docs/BETRIEB.md](docs/BETRIEB.md):
 | `HOST` | `0.0.0.0` | Adresse, an die beide Ports binden |
 | `DATA_DIR` | `./data`, im Image `/data` | Ablage der SQLite-Datenbank |
 | `PUBLIC_URL` | leer | Öffentliche URL von `PORT`, Basis der Push-URLs. Mit `https://` erhalten Cookies das Attribut `Secure` |
+| `PK95_UI_URL` | leer | Adresse der eigenständigen Oberfläche mit `https://`, z. B. `https://uptime.example.com`. Schaltet Passkeys ein, meist gleich `PUBLIC_URL`. Leer oder `http://` heißt: keine Passkeys |
 | `TRUST_PROXY` | leer | `1` wertet `X-Forwarded-For` aus. Nur hinter einem eigenen Proxy setzen, sonst lässt sich das Rate-Limit umgehen |
 | `RETENTION_DAYS` | `30` | Aufbewahrung der Rohdaten in Tagen (1 bis 3650) |
 | `TZ` | Systemzeit | Bestimmt die Tagesgrenzen der Statistik |

@@ -246,6 +246,7 @@ export const loginSchema = z.object({
   // Trimmed like at setup, so a stray space from autofill does not burn an attempt.
   username: z.string('Bitte einen Benutzernamen angeben').trim().max(64, 'Höchstens 64 Zeichen'),
   password: z.string('Bitte ein Passwort angeben').max(PASSWORD_MAX, 'Das Passwort ist zu lang'),
+  remember: z.boolean().optional(),
 });
 
 export const passwordChangeSchema = z.object({
