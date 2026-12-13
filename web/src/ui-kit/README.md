@@ -1,6 +1,6 @@
 # PK95 UI-Kit (vendored)
 
-Copied from PK95 Core **v1.38.0**, `ui-kit/`:
+Copied from PK95 Core **v1.38.0**, `ui-kit/` (with the 1.38.2 fix for the passkey password field):
 
 | Here | From Core |
 |---|---|

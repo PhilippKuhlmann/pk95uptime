@@ -198,7 +198,7 @@ export function AccountPage() {
                 id="passkey-password"
                 type="password"
                 ref={passwortRef}
-                className="min-w-0 flex-1 sm:max-w-sm"
+                className="min-w-40 flex-1 sm:max-w-sm"
                 value={passwort}
                 onChange={(event) => setPasswort(event.target.value)}
                 autoComplete="current-password"
