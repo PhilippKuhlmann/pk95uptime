@@ -4,6 +4,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
+import { DEMO_LOCKED } from './demo.ts';
 import { HttpError, type AppEnv, type Ctx } from './app.ts';
 import { CSRF_COOKIE, CSRF_TTL_S, newCsrfToken, type AuthService, type Session, type SessionOptions } from './auth.ts';
 import type { Config } from './config.ts';
@@ -71,7 +72,7 @@ export function registerPasskeyRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const path = c.req.path;
     if (!isPasskeyPath(path)) return next();
     if (config.core) throw new HttpError(404, 'Diese Instanz wird über PK95 Core verwaltet');
-    if (!config.uiUrl) throw new HttpError(404, PASSKEYS_UNAVAILABLE);
+    if (!config.uiUrl && !config.demo) throw new HttpError(404, PASSKEYS_UNAVAILABLE);
     const method = c.req.method;
     if (method !== 'GET' && method !== 'HEAD') {
       deps.assertJsonSameOrigin(c, method !== 'DELETE');
@@ -81,6 +82,12 @@ export function registerPasskeyRoutes(app: Hono<AppEnv>, deps: Deps): void {
       const session = deps.cookieSession(c);
       if (!session) throw new HttpError(401, 'Bitte zuerst anmelden');
       c.set('session', session);
+    }
+    // Demo mode: the list shows none, everything else is refused (ui-kit README → "Demo mode").
+    if (config.demo) {
+      c.header('Cache-Control', 'no-store');
+      if (method === 'GET' && path === '/account/passkeys') return c.json([]);
+      throw new HttpError(403, DEMO_LOCKED);
     }
     await next();
     c.header('Cache-Control', 'no-store');

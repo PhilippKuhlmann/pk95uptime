@@ -1,5 +1,5 @@
 import { browserSupportsWebAuthn } from '@simplewebauthn/browser';
-import { getCsrfToken } from './http.ts';
+import { getCsrfToken, reportDemoLocked } from './http.ts';
 
 /*
  * Passkeys of the standalone interface, ported 1:1 from PK95 Core's UI kit (ui-kit/src/passkeys.js):
@@ -35,7 +35,10 @@ export async function passkeyRequest<T = Record<string, unknown>>(method: string
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = (await response.json().catch(() => ({}))) as T & { error?: string };
-  if (!response.ok) throw new PasskeyHttpError(response.status, data?.error ?? '');
+  if (!response.ok) {
+    reportDemoLocked(response.status, data?.error);
+    throw new PasskeyHttpError(response.status, data?.error ?? '');
+  }
   return data;
 }
 

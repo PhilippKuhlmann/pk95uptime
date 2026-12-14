@@ -10,6 +10,7 @@ import type { ApiError, AuthState, Channel, GroupRenameResult, MonitorDetail, Mo
 import { CSRF_COOKIE, CSRF_HEADER, CSRF_TTL_S, csrfMatches, newCsrfToken, SESSION_COOKIE, SESSION_TTL_MS, type AuthService, type Session, type SessionOptions } from './auth.ts';
 import { ChannelValidationError, type ChannelStore } from './channels.ts';
 import { runChecker } from './checks/index.ts';
+import { DEMO_LOCKED } from './demo.ts';
 import type { Checker } from './checks/common.ts';
 import type { Config } from './config.ts';
 import { APP_VERSION, bearerMatches, manifest } from './core.ts';
@@ -168,6 +169,10 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   const attempts = deps.attempts ?? new AttemptGuard({ now });
   const pushLimiter = deps.pushLimiter ?? new RateLimiter({ limit: 60, windowMs: 60_000, now });
   const check = deps.check ?? runChecker;
+  /** Demo mode: nothing that changes the account or reaches outside the app (ui-kit README → "Demo mode"). */
+  const refuseInDemo = (): void => {
+    if (config.demo) throw new HttpError(403, DEMO_LOCKED);
+  };
   const sseKeepaliveMs = deps.sseKeepaliveMs ?? 25_000;
   const publicOrigin = config.publicUrl ? new URL(config.publicUrl).origin : null;
 
@@ -430,7 +435,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
         setCookie(c, CSRF_COOKIE, csrfToken, { httpOnly: true, sameSite: 'Strict', secure: config.secureCookies, path: '/', maxAge: CSRF_TTL_S });
       }
     }
-    return c.json<AuthState>({ setupRequired: !config.core && auth.setupRequired(), authenticated: username !== null, username, csrfToken, version: APP_VERSION });
+    return c.json<AuthState>({ setupRequired: !config.core && auth.setupRequired(), authenticated: username !== null, username, csrfToken, version: APP_VERSION, demo: config.demo });
   });
 
   app.post('/api/auth/setup', async (c) => {
@@ -450,7 +455,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     }
     startSession(c, userId, { persistent: false, passwordConfirmed: true });
     log.info('Ersteinrichtung abgeschlossen');
-    return c.json<AuthState>({ setupRequired: false, authenticated: true, username: input.username, csrfToken: getCookie(c, CSRF_COOKIE) ?? null, version: APP_VERSION });
+    return c.json<AuthState>({ setupRequired: false, authenticated: true, username: input.username, csrfToken: getCookie(c, CSRF_COOKIE) ?? null, version: APP_VERSION, demo: config.demo });
   });
 
   app.post('/api/auth/login', async (c) => {
@@ -463,7 +468,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     }
     refund();
     startSession(c, userId, { persistent: input.remember === true, passwordConfirmed: true });
-    return c.json<AuthState>({ setupRequired: false, authenticated: true, username: input.username, csrfToken: getCookie(c, CSRF_COOKIE) ?? null, version: APP_VERSION });
+    return c.json<AuthState>({ setupRequired: false, authenticated: true, username: input.username, csrfToken: getCookie(c, CSRF_COOKIE) ?? null, version: APP_VERSION, demo: config.demo });
   });
 
   app.post('/api/auth/logout', (c) => {
@@ -473,6 +478,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.post('/api/auth/password', async (c) => {
+    refuseInDemo();
     const input = await readBody(c, passwordChangeSchema);
     const session = c.get('session');
     const { result: correct, refund } = await checkPassword(c, 'password', () => auth.verifyCurrentPassword(session.userId, input.currentPassword));
@@ -617,6 +623,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.post('/api/channels/telegram/chats', async (c) => {
+    refuseInDemo();
     const input = await readBody(c, telegramChatsSchema);
     let token = input.botToken;
     if (!token && input.channelId) {
@@ -635,6 +642,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.post('/api/channels/:id/test', async (c) => {
+    refuseInDemo();
     const stored = channels.getStored(c.req.param('id'));
     if (!stored) throw notFound('Der Kanal');
     const error = await notifier.sendTest(stored, testMessage(stored.name));

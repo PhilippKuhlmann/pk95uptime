@@ -46,7 +46,7 @@ describe('first-time setup', () => {
 
     const state = await client.json<AuthState>('GET', '/api/auth/state');
     assert.ok(state.body.csrfToken && state.body.csrfToken === client.csrf);
-    assert.deepEqual(state.body, { setupRequired: true, authenticated: false, username: null, csrfToken: client.csrf, version: APP_VERSION });
+    assert.deepEqual(state.body, { setupRequired: true, authenticated: false, username: null, csrfToken: client.csrf, version: APP_VERSION, demo: false });
 
     const wrong = await client.json('POST', '/api/auth/setup', { setupToken: 'falsch', username: 'admin', password: TEST_PASSWORD });
     assert.equal(wrong.status, 401);
@@ -63,7 +63,7 @@ describe('first-time setup', () => {
 
     const ok = await client.json<AuthState>('POST', '/api/auth/setup', { setupToken: token, username: 'admin', password: TEST_PASSWORD });
     assert.equal(ok.status, 200);
-    assert.deepEqual(ok.body, { setupRequired: false, authenticated: true, username: 'admin', csrfToken: client.csrf, version: APP_VERSION });
+    assert.deepEqual(ok.body, { setupRequired: false, authenticated: true, username: 'admin', csrfToken: client.csrf, version: APP_VERSION, demo: false });
     assert.ok(client.cookie);
 
     const again = await new Client(server.url).json('POST', '/api/auth/setup', { setupToken: token, username: 'mallory', password: TEST_PASSWORD });

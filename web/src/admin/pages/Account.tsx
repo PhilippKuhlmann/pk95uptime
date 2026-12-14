@@ -12,6 +12,7 @@ import {
   passkeyRequest,
   type PasskeyItem,
 } from '../../lib/passkeys.ts';
+import { isDemoLocked } from '../../lib/http.ts';
 
 const LABEL = 'block font-medium text-sm text-gray-900 dark:text-gray-100';
 
@@ -74,7 +75,7 @@ export function AccountPage() {
       if (e instanceof PasskeyHttpError && e.status === 423) {
         offen.current = action;
         setPasswortNoetig(true);
-      } else if (!passkeyCancelled(e)) {
+      } else if (!passkeyCancelled(e) && !isDemoLocked(e)) {
         setFehler(explainPasskeyError(e, 'Der Passkey ließ sich nicht anlegen. Bitte versuche es noch einmal.'));
       }
     } finally {

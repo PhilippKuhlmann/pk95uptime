@@ -14,7 +14,7 @@ Der Vertrag zwischen Server und Oberfläche steht in `shared/api.ts`. Bei einem 
 
 ## Konfiguration (Umgebungsvariablen)
 
-`PORT` (3001), `PUBLIC_PORT` (leer = aus, siehe „Öffentlicher Port“), `HOST` (0.0.0.0), `DATA_DIR` (./data), `PUBLIC_URL` (für Push-URLs und Cookie-`Secure`; `https://…` setzt `Secure`), `PK95_UI_URL` (Adresse der eigenständigen Oberfläche mit `https://`; schaltet Passkeys ein, Relying Party ist ihr Host, erwarteter Origin ihr Origin; leer oder `http://` = keine Passkeys, kein Rückgriff auf `PUBLIC_URL`), `TRUST_PROXY` (`1` wertet `X-Forwarded-For` aus, sonst nie), `RETENTION_DAYS` (30, Rohdaten), `TZ` (bestimmt Tagesgrenzen).
+`PORT` (3001), `PUBLIC_PORT` (leer = aus, siehe „Öffentlicher Port“), `HOST` (0.0.0.0), `DATA_DIR` (./data), `PUBLIC_URL` (für Push-URLs und Cookie-`Secure`; `https://…` setzt `Secure`), `PK95_UI_URL` (Adresse der eigenständigen Oberfläche mit `https://`; schaltet Passkeys ein, Relying Party ist ihr Host, erwarteter Origin ihr Origin; leer oder `http://` = keine Passkeys, kein Rückgriff auf `PUBLIC_URL`), `TRUST_PROXY` (`1` wertet `X-Forwarded-For` aus, sonst nie), `RETENTION_DAYS` (30, Rohdaten), `TZ` (bestimmt Tagesgrenzen), `PK95_DEMO` (`1`/`true`/`yes`/`on`, siehe „Demo-Modus“; unter Core ohne Wirkung).
 
 ## Datenhaltung
 
@@ -173,3 +173,21 @@ Bei getrennter SSE-Verbindung ein Hinweis, dass die Anzeige veraltet sein kann, 
 Ohne Docker, hinter einem vorhandenen Reverse Proxy: `deploy/deploy.sh` überträgt den aktuellen Commit per SSH, `deploy/remote-install.sh` baut auf dem Server, tauscht die Version und stellt bei fehlgeschlagener Gesundheitsprüfung die vorige wieder her. Dazu `deploy/pk95uptime.service` (gehärteter systemd-Dienst, Ping über ICMP-Datagramm-Sockets) und `deploy/pk95uptime.env.example`. Node liegt getrennt in `/opt/pk95uptime-node`. Findet das Skript eine Installation unter den Namen bis Version 1.3 (Dienst `uptime`, `/etc/uptime.env`, `/var/lib/uptime`), stellt es sie einmalig um: Einstellungen und Daten werden kopiert, der alte Dienst gestoppt und erst entfernt, wenn der neue antwortet, sonst wieder gestartet.
 
 `README.md` auf Deutsch: Installation auf dem VPS Schritt für Schritt, DNS, Setup-Token aus dem Log, Update, Backup der Daten, Ping-Rechte, Hinweis auf eine externe Überwachung des Monitors selbst, da er seinen eigenen Ausfall nicht melden kann.
+
+## Demo-Modus
+
+Nach `ui-kit/README.md` → „Demo mode“ in PK95 Core v1.39.0, `server/demo.ts`:
+
+- **Daten:** bei jedem Start eine frische SQLite in einem temporären Ordner (`pk95uptime-demo-*`), nie in `DATA_DIR`;
+  beim Beenden gelöscht. Inhalt aus Core `app/Demo/Apps/UptimeDemo.php`: 13 Monitore, 24 h Heartbeats im echten
+  Intervall, davor 10-Minuten-Schritte bis 30 Tage, Tagesstatistik über 90 Tage passend zu Cores 7/30/90-Tage-Werten,
+  Vorfälle, zwei Statusseiten, zwei abgeschaltete Kanäle. Zeiten relativ zum Start. Adressen 1:1 wie in Core
+  (Muster-GmbH-LAN `192.168.10.0/24`, `198.51.100.24`, Resolver `1.1.1.1` nur angezeigt).
+- **Anmeldung:** `demo` / `pk95-demo-2026`, angelegt beim Start. `AuthState.demo` schaltet den Hinweis über dem
+  Login-Formular und das Banner über jeder Seite ein (beide 1:1 aus den PK95:DEMO-Blöcken).
+- **Nichts nach außen:** der Scheduler und „Testen“ laufen gegen einen erfundenen Checker (drucker-eg bleibt offline,
+  wiki behält die Zertifikatswarnung, neue Monitore sind online); der Notifier verschickt nichts und trägt „In der Demo
+  werden keine Benachrichtigungen verschickt.“ als Fehler ein.
+- **Gesperrt** mit `403 {"error": "In der Demo nicht möglich."}`, die Oberfläche zeigt das als Toast:
+  `POST /api/auth/password`, `POST /api/channels/:id/test`, `POST /api/channels/telegram/chats`, alle Passkey-Pfade
+  außer `GET /account/passkeys` (liefert `[]`). Das Anmelde-Limit bleibt an.

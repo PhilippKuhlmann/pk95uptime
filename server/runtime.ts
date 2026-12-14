@@ -13,6 +13,7 @@ import { startRetention } from './retention.ts';
 import { Scheduler, type SchedulerOptions } from './scheduler.ts';
 import { StatusPageService } from './statuspage.ts';
 import { PasskeyService } from './passkeys.ts';
+import { DEMO_NOT_SENT, demoChecker, demoDataDir, demoSenderDeps, seedDemo } from './demo.ts';
 
 const NOTIFY_DRAIN_MS = 3_000;
 
@@ -27,18 +28,37 @@ export type RuntimeOverrides = {
 
 export type Runtime = ReturnType<typeof createRuntime>;
 
+/**
+ * The runtime of server/index.ts. In demo mode it runs on a fresh database in a temporary
+ * directory, never in DATA_DIR, filled with the sample data; `dispose` removes the directory.
+ */
+export async function openRuntime(loaded: Config, overrides: RuntimeOverrides = {}): Promise<{ runtime: Runtime; dispose: () => void }> {
+  if (!loaded.demo) return { runtime: createRuntime(loaded, overrides), dispose: () => undefined };
+  const temp = demoDataDir();
+  try {
+    const runtime = createRuntime({ ...loaded, dataDir: temp.dir }, overrides);
+    await seedDemo(runtime, (overrides.now ?? Date.now)());
+    return { runtime, dispose: temp.remove };
+  } catch (err) {
+    temp.remove();
+    throw err;
+  }
+}
+
 /** Wires all services together. Shared by server/index.ts and the tests. */
 export function createRuntime(config: Config, overrides: RuntimeOverrides = {}) {
   const now = overrides.now ?? Date.now;
+  // Demo mode: fake checks and no notification leaves the app (server/demo.ts).
+  const demoCheck = config.demo ? demoChecker(now(), now) : undefined;
   const db: DatabaseSync = openDatabase(config.dataDir);
   const monitors = new MonitorStore(db);
   const channels = new ChannelStore(db);
   const bus = new EventBus();
-  const notifier = new Notifier({ channels, now, ...overrides.notifier });
+  const notifier = new Notifier({ channels, now, ...overrides.notifier, deps: config.demo ? demoSenderDeps : overrides.notifier?.deps, offline: config.demo ? DEMO_NOT_SENT : undefined });
   // Core mode: alerts go to PK95 Core, which owns the notification channels.
   const coreEvents = config.core ? new CoreEvents(config.core, { now, ...overrides.coreEvents }) : null;
   const alertSink = coreEvents ? (row: Parameters<typeof alertEvent>[0], alert: Parameters<typeof alertEvent>[1]) => coreEvents.send(alertEvent(row, alert, now())) : undefined;
-  const scheduler = new Scheduler({ monitors, channels, notifier, bus, now, alertSink, ...overrides.scheduler });
+  const scheduler = new Scheduler({ monitors, channels, notifier, bus, now, alertSink, ...(demoCheck ? { check: demoCheck } : {}), ...overrides.scheduler });
   const auth = new AuthService(db, now, overrides.credentialGate);
   const statusPage = new StatusPageService(db, monitors, now);
   const passkeys = new PasskeyService(db, now);
@@ -57,7 +77,7 @@ export function createRuntime(config: Config, overrides: RuntimeOverrides = {}) 
     db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
   };
 
-  const app = createApp({ config, monitors, channels, notifier, scheduler, bus, auth, statusPage, passkeys, now, healthy, checkpoint, ...overrides.app });
+  const app = createApp({ config, monitors, channels, notifier, scheduler, bus, auth, statusPage, passkeys, now, healthy, checkpoint, ...(demoCheck ? { check: demoCheck } : {}), ...overrides.app });
 
   let stopRetention: (() => void) | null = null;
 

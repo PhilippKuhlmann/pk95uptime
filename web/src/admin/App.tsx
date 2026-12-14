@@ -3,7 +3,7 @@ import type { AuthState } from '../../../shared/api.ts';
 import { Button, Callout, EmptyState, LinkButton, SkeletonRows } from '../kit/kit.tsx';
 import { Shell, type NavItem } from '../kit/Layout.tsx';
 import { ConfirmProvider, ToastProvider, useNotice } from '../kit/overlays.tsx';
-import { ApiFailure, errorMessage, setCsrfToken, setUnauthorizedHandler } from '../lib/http.ts';
+import { ApiFailure, errorMessage, setCsrfToken, setDemoLockedHandler, setUnauthorizedHandler } from '../lib/http.ts';
 import { api } from './api.ts';
 import { LoginPage } from './Login.tsx';
 import { ChannelsPage } from './pages/Channels.tsx';
@@ -81,6 +81,12 @@ function SignedIn({ auth, onLoggedOut }: { auth: AuthState; onLoggedOut: () => v
   const route = useRoute();
   const notice = useNotice();
 
+  // Demo mode: a locked action (403 "In der Demo nicht möglich.") always ends in a toast.
+  useEffect(() => {
+    setDemoLockedHandler((message) => notice('error', message));
+    return () => setDemoLockedHandler(null);
+  }, [notice]);
+
   // A route change moves keyboard focus to the title of the new page.
   useLayoutEffect(() => {
     if (!consumePageFocus()) return;
@@ -114,6 +120,7 @@ function SignedIn({ auth, onLoggedOut }: { auth: AuthState; onLoggedOut: () => v
       version={auth.version}
       onLogout={() => void logout()}
       onHome={linkHandler('/')}
+      demo={auth.demo}
     >
       <ConnectionNotice />
       <Page route={route} auth={auth} onLoggedOut={onLoggedOut} />
@@ -200,7 +207,7 @@ export default function AdminApp() {
 
   if (!auth) return <SkeletonRows className="mx-auto max-w-3xl pt-20" />;
 
-  if (!auth.authenticated) return <LoginPage setupRequired={auth.setupRequired} version={auth.version} onAuthenticated={onAuthenticated} />;
+  if (!auth.authenticated) return <LoginPage setupRequired={auth.setupRequired} version={auth.version} demo={auth.demo} onAuthenticated={onAuthenticated} />;
 
   return (
     <ToastProvider>

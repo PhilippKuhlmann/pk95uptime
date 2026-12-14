@@ -15,6 +15,8 @@ export type NotifierOptions = {
   /** Waits between attempts. Its length + 1 is the number of attempts. */
   backoffMs?: number[];
   now?: () => number;
+  /** Demo mode: nothing is sent, every channel records this text instead. */
+  offline?: string;
 };
 
 function sleep(ms: number): Promise<void> {
@@ -26,6 +28,7 @@ export class Notifier {
   private readonly deps: SenderDeps;
   private readonly backoffMs: number[];
   private readonly now: () => number;
+  private readonly offline: string | undefined;
   /** One chain per channel, so that "down" and "up" never arrive in the wrong order. */
   private readonly queues = new Map<string, { tail: Promise<void>; size: number }>();
   private closed = false;
@@ -35,6 +38,7 @@ export class Notifier {
     this.deps = { ...defaultSenderDeps, ...options.deps };
     this.backoffMs = options.backoffMs ?? DEFAULT_BACKOFF_MS;
     this.now = options.now ?? Date.now;
+    this.offline = options.offline;
   }
 
   /** Fire and forget: returns immediately, so a slow channel never holds up a check. */
@@ -63,6 +67,10 @@ export class Notifier {
   }
 
   private async deliverWithRetry(channel: StoredChannel, message: OutgoingMessage): Promise<void> {
+    if (this.offline) {
+      this.recordError(channel, this.offline);
+      return;
+    }
     for (let attempt = 0; ; attempt++) {
       try {
         await send(channel.config, message, this.deps);
@@ -85,6 +93,7 @@ export class Notifier {
    * error text, or null when the message was delivered.
    */
   async sendTest(channel: StoredChannel, message: OutgoingMessage): Promise<string | null> {
+    if (this.offline) return this.recordError(channel, this.offline);
     try {
       await send(channel.config, message, this.deps);
       this.recordSuccess(channel);

@@ -4,13 +4,19 @@ import { serve } from '@hono/node-server';
 import { loadConfig } from './config.ts';
 import { log } from './log.ts';
 import { publicFetch } from './public-port.ts';
-import { createRuntime } from './runtime.ts';
+import { openRuntime } from './runtime.ts';
+import { DEMO_PASSWORD, DEMO_USERNAME } from './demo.ts';
 
 const FORCE_EXIT_MS = 15_000;
 
-function main(): void {
-  const config = loadConfig();
-  const runtime = createRuntime(config);
+async function main(): Promise<void> {
+  // Demo mode: a fresh database in a temporary directory on every start, never DATA_DIR.
+  const { runtime, dispose } = await openRuntime(loadConfig());
+  process.on('exit', dispose);
+  const config = runtime.config;
+  if (config.demo) {
+    log.info(`Demo-Modus: Beispieldaten, keine echten Prüfungen und Benachrichtigungen. Anmeldung: ${DEMO_USERNAME} / ${DEMO_PASSWORD}`);
+  }
 
   if (!existsSync(config.webRoot)) {
     log.warn('dist/web fehlt: Nur die API ist verfügbar. Mit "npm run build" entsteht die Oberfläche.');
@@ -92,4 +98,7 @@ function main(): void {
   process.on('unhandledRejection', (err) => log.error('Unbehandelte Ablehnung', err));
 }
 
-main();
+void main().catch((err: unknown) => {
+  log.error('Start fehlgeschlagen', err);
+  process.exit(1);
+});

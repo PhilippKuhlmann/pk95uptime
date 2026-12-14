@@ -16,6 +16,25 @@ export class ApiFailure extends Error {
 type RequestOptions = { body?: unknown; signal?: AbortSignal };
 
 let onUnauthorized: (() => void) | null = null;
+let onDemoLocked: ((message: string) => void) | null = null;
+
+/** The answer of the demo to a locked action (ui-kit README → "Demo mode"): 403 with this text. */
+export const DEMO_LOCKED = 'In der Demo nicht möglich.';
+
+/** True for the demo's 403: the page has shown it as a toast already, no second message needed. */
+export function isDemoLocked(cause: unknown): boolean {
+  return cause instanceof Error && 'status' in cause && cause.status === 403 && cause.message === DEMO_LOCKED;
+}
+
+/** The admin app registers this so a locked action in the demo shows a toast. */
+export function setDemoLockedHandler(handler: ((message: string) => void) | null): void {
+  onDemoLocked = handler;
+}
+
+/** Called by every client of the app's API when an answer is the demo's 403. */
+export function reportDemoLocked(status: number, message: string | undefined): void {
+  if (status === 403 && message === DEMO_LOCKED) onDemoLocked?.(message);
+}
 let csrfToken: string | null = null;
 
 /** The CSRF token of GET /api/auth/state, sent as X-CSRF-Token on every change. */
@@ -68,6 +87,7 @@ export async function request<T>(method: string, path: string, options: RequestO
     return request<T>(method, path, options, true);
   }
   if (response.status === 401 && !path.startsWith('/api/auth/')) onUnauthorized?.();
+  reportDemoLocked(response.status, error?.error);
   throw new ApiFailure(response.status, error?.error ?? `Anfrage fehlgeschlagen (${response.status})`, error?.fields);
 }
 

@@ -97,7 +97,7 @@ Lege einen Ordner an, zum Beispiel `pk95uptime`, mit diesen zwei Dateien.
 ```yaml
 services:
   pk95uptime:
-    image: ghcr.io/philippkuhlmann/pk95-uptime:1.5.2
+    image: ghcr.io/philippkuhlmann/pk95-uptime:1.6.0
     restart: unless-stopped
     environment:
       PUBLIC_URL: https://uptime.example.com   # Basis der Push-URLs, https setzt sichere Cookies
@@ -208,6 +208,26 @@ Weitere Wege und Themen in [docs/BETRIEB.md](docs/BETRIEB.md):
 - [Den Monitor von außen überwachen](docs/BETRIEB.md#den-monitor-von-außen-überwachen)
 - [Push-Monitore](docs/BETRIEB.md#push-monitore) für Cronjobs
 
+## Demo
+
+Zum Ausprobieren ohne Einrichtung:
+
+```bash
+docker run --rm -p 3001:3001 -e PK95_DEMO=1 ghcr.io/philippkuhlmann/pk95-uptime:1.6.0
+```
+
+Dann <http://localhost:3001> öffnen und mit Benutzer `demo` und Passwort `pk95-demo-2026` anmelden; die Login-Seite zeigt
+beides an. Die Demo zeigt die Beispiele aus PK95 Core: Monitore der Muster GmbH mit 90 Tagen Verlauf, Vorfällen und zwei
+Statusseiten, eine davon öffentlich unter `/status/muster-gmbh`. Der Verlauf läuft mit erfundenen Antwortzeiten weiter.
+
+- Es verlässt nichts den Container: keine echten Prüfungen, keine Benachrichtigungen. Die Adressen sind
+  Beispiele (das LAN `192.168.10.0/24` der Muster GmbH, `*.muster.example`, `198.51.100.0/24`). Der öffentliche Resolver
+  `1.1.1.1` wird nur angezeigt, nie angefragt.
+- Die Daten liegen in einem temporären Ordner, nie in `/data`, und sind bei jedem Start frisch. Änderungen gehen beim
+  Neustart verloren.
+- Passwort ändern, Passkeys, der Kanal-Test und die Telegram-Chat-Suche sind gesperrt und melden „In der Demo nicht
+  möglich.“ Das Anmelde-Limit gilt auch hier.
+
 ## Konfiguration
 
 | Variable | Standard | Bedeutung |
@@ -222,6 +242,7 @@ Weitere Wege und Themen in [docs/BETRIEB.md](docs/BETRIEB.md):
 | `RETENTION_DAYS` | `30` | Aufbewahrung der Rohdaten in Tagen (1 bis 3650) |
 | `TZ` | Systemzeit | Bestimmt die Tagesgrenzen der Statistik |
 | `PK95_CORE_MODE`, `PK95_CORE_URL`, `PK95_CORE_TOKEN` | leer | Setzt PK95 Core selbst. `PK95_CORE_MODE=1` schaltet den Core-Modus ein |
+| `PK95_DEMO` | leer | `1`, `true`, `yes` oder `on` startet die [Demo](#demo) mit Beispieldaten. Unter Core ohne Wirkung |
 
 ## Entwicklung
 

@@ -46,6 +46,7 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     retentionDays: 30,
     webRoot: join(tempDir(), 'no-web-build'),
     core: null,
+    demo: false,
     ...overrides,
   };
 }
