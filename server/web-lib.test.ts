@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { before, describe, test } from 'node:test';
 import { formatPercent, formatShortDateTime, formatSpan } from '../web/src/lib/format.ts';
 import { statusPageSchema } from './schemas.ts';
@@ -76,5 +78,27 @@ describe('status page schema', () => {
     const result = statusPageSchema.safeParse({ slug: 'status', enabled: true, title: 'T', description: '', range: '90d', monitors: [{ monitorId: 'm', publicName: ' ', group: '' }] });
     assert.equal(result.success, false);
     assert.equal(result.error?.issues[0]?.message, 'Bitte einen Anzeigenamen angeben');
+  });
+});
+
+describe('login page', () => {
+  const root = join(import.meta.dirname, '../web/src');
+  const login = readFileSync(join(root, 'admin/Login.tsx'), 'utf8');
+
+  test('the passkey is offered only by the button below the form, not in the user name field (UI kit v1.38.3)', () => {
+    const field = /<TextInput\s+id="username"[\s\S]*?\/>/.exec(login)?.[0];
+    assert.ok(field, 'the user name field exists');
+    assert.match(field, /autoComplete="username"/);
+    assert.doesNotMatch(field, /webauthn/i);
+    for (const attribute of login.match(/autoComplete=[^\n]*/g) ?? []) assert.doesNotMatch(attribute, /webauthn/i, 'no field of the page offers a passkey');
+    assert.match(login, /Mit Passkey anmelden/);
+  });
+
+  test('no conditional UI anywhere in the interface', () => {
+    const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((file) => /\.(ts|tsx)$/.test(file));
+    for (const file of files) {
+      const source = readFileSync(join(root, file), 'utf8');
+      assert.doesNotMatch(source, /useBrowserAutofill|browserSupportsWebAuthnAutofill/, file);
+    }
   });
 });

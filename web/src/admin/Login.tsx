@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { browserSupportsWebAuthnAutofill, startAuthentication, WebAuthnAbortService } from '@simplewebauthn/browser';
+import { startAuthentication, WebAuthnAbortService } from '@simplewebauthn/browser';
 import type { AuthState } from '../../../shared/api.ts';
 import { Icon } from '../kit/icons.tsx';
 import { Button, ErrorBanner, FieldError, PasswordInput, TextInput } from '../kit/kit.tsx';
@@ -15,40 +15,16 @@ const LABEL = 'block font-mono text-[11px] uppercase tracking-[0.12em] text-gray
 const TAGLINE = 'Überwacht Webseiten, Server und Dienste, meldet Ausfälle und zeigt sie auf Statusseiten.';
 
 /**
- * "oder" and "Mit Passkey anmelden" below the form (pk95PasskeyLogin of the UI kit): shown only when
- * the server offers passkeys and the browser can. The browser also suggests the passkey in the user
- * name field (conditional UI).
+ * "oder" and "Mit Passkey anmelden" below the form (pk95PasskeyLogin of the UI kit v1.38.3): shown
+ * only when the server offers passkeys and the browser can. The passkey comes only through this
+ * button, the user name field suggests none (no conditional UI).
  */
 function PasskeyLogin({ remember, onSignedIn }: { remember: boolean; onSignedIn: () => Promise<void> }) {
   const [bereit, setBereit] = useState(false);
   const [busy, setBusy] = useState(false);
   const [fehler, setFehler] = useState('');
-  const ready = useRef(false);
   const rememberRef = useRef(remember);
   rememberRef.current = remember;
-
-  const pruefen = async (useBrowserAutofill: boolean): Promise<boolean> => {
-    let answered = false;
-    try {
-      const { options } = await passkeyRequest<{ options: PublicKeyCredentialRequestOptionsJSON }>('GET', PASSKEY_PATHS.loginOptions);
-      const credential = await startAuthentication({ optionsJSON: options, useBrowserAutofill });
-      answered = true;
-      await passkeyRequest('POST', PASSKEY_PATHS.login, { credential, remember: rememberRef.current });
-      await onSignedIn();
-      return true;
-    } catch (e) {
-      // A failed suggestion stays silent until the user picked a passkey.
-      if (!passkeyCancelled(e) && (answered || !useBrowserAutofill)) {
-        setFehler(explainPasskeyError(e, 'Dieser Passkey gilt hier nicht (mehr). Melde dich mit deinem Passwort an und lege ihn neu an.'));
-      }
-      return false;
-    }
-  };
-
-  const vorschlagen = async (): Promise<void> => {
-    if (!ready.current || !(await browserSupportsWebAuthnAutofill())) return;
-    await pruefen(true);
-  };
 
   useEffect(() => {
     let active = true;
@@ -57,29 +33,30 @@ function PasskeyLogin({ remember, onSignedIn }: { remember: boolean; onSignedIn:
       try {
         await passkeyRequest('GET', PASSKEY_PATHS.loginOptions);
       } catch {
-        return;
+        return; // no passkeys here: the button stays hidden
       }
-      if (!active) return;
-      ready.current = true;
-      setBereit(true);
-      void vorschlagen();
+      if (active) setBereit(true);
     })();
     return () => {
       active = false;
-      ready.current = false;
       WebAuthnAbortService.cancelCeremony();
     };
-    // Once per page: the suggestion runs in the background until a passkey is picked.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const anmelden = async () => {
     setBusy(true);
     setFehler('');
-    const done = await pruefen(false);
-    if (done) return;
-    setBusy(false);
-    void vorschlagen();
+    try {
+      const { options } = await passkeyRequest<{ options: PublicKeyCredentialRequestOptionsJSON }>('GET', PASSKEY_PATHS.loginOptions);
+      const credential = await startAuthentication({ optionsJSON: options });
+      await passkeyRequest('POST', PASSKEY_PATHS.login, { credential, remember: rememberRef.current });
+      await onSignedIn();
+    } catch (e) {
+      if (!passkeyCancelled(e)) {
+        setFehler(explainPasskeyError(e, 'Dieser Passkey gilt hier nicht (mehr). Melde dich mit deinem Passwort an und lege ihn neu an.'));
+      }
+      setBusy(false);
+    }
   };
 
   if (!bereit) return null;
@@ -215,7 +192,7 @@ export function LoginPage({ setupRequired, version, onAuthenticated }: Props) {
                   onChange={(event) => setUsername(event.target.value)}
                   invalid={Boolean(fields.username)}
                   aria-describedby={fields.username ? 'username-error' : undefined}
-                  autoComplete={setupRequired ? 'username' : 'username webauthn'}
+                  autoComplete="username"
                   required
                   autoFocus={!setupRequired}
                 />
