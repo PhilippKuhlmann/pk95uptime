@@ -20,16 +20,19 @@ export const DEMO_USERNAME = 'demo';
 export const DEMO_PASSWORD = 'pk95-demo-2026';
 export const DEMO_LOCKED = 'In der Demo nicht möglich.';
 
-/** The addresses of the sample network: example ranges only (RFC 5737). */
+/**
+ * The addresses of the sample network, 1:1 as in Core's UptimeDemo: the Muster GmbH LAN, an example
+ * range (RFC 5737) and a well-known public resolver that is only shown, never contacted.
+ */
 const ADDR = {
-  router: '192.0.2.1',
-  dns: '192.0.2.5',
-  dc01: '192.0.2.10',
-  file01: '192.0.2.12',
-  nas01: '192.0.2.20',
-  drucker: '192.0.2.40',
+  router: '192.168.10.1',
+  dns: '192.168.10.5',
+  dc01: '192.168.10.10',
+  file01: '192.168.10.12',
+  nas01: '192.168.10.20',
+  drucker: '192.168.10.40',
   home: '198.51.100.24',
-  publicResolver: '203.0.113.53',
+  publicResolver: '1.1.1.1',
 } as const;
 
 const MIN = 60;

@@ -220,8 +220,9 @@ Dann <http://localhost:3001> öffnen und mit Benutzer `demo` und Passwort `pk95-
 beides an. Die Demo zeigt die Beispiele aus PK95 Core: Monitore der Muster GmbH mit 90 Tagen Verlauf, Vorfällen und zwei
 Statusseiten, eine davon öffentlich unter `/status/muster-gmbh`. Der Verlauf läuft mit erfundenen Antwortzeiten weiter.
 
-- Es verlässt nichts den Container: keine echten Prüfungen, keine Benachrichtigungen. Alle Adressen sind
-  Beispieladressen (`*.example`, `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`).
+- Es verlässt nichts den Container: keine echten Prüfungen, keine Benachrichtigungen. Die Adressen sind
+  Beispiele (das LAN `192.168.10.0/24` der Muster GmbH, `*.muster.example`, `198.51.100.0/24`). Der öffentliche Resolver
+  `1.1.1.1` wird nur angezeigt, nie angefragt.
 - Die Daten liegen in einem temporären Ordner, nie in `/data`, und sind bei jedem Start frisch. Änderungen gehen beim
   Neustart verloren.
 - Passwort ändern, Passkeys, der Kanal-Test und die Telegram-Chat-Suche sind gesperrt und melden „In der Demo nicht

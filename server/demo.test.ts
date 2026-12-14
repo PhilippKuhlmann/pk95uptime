@@ -206,15 +206,16 @@ describe('demo mode', () => {
       const { body: incidents } = await client.json<{ resolvedAt: number | null }[]>('GET', `/api/monitors/${item.id}/incidents`);
       assert.equal(incidents.length, sample.down.length + sample.incidents.length, sample.name);
     }
-    assert.match(byName.get(DEMO_MONITORS['drucker-eg']?.name ?? '')?.lastMessage ?? '', /^Keine Antwort von 192\.0\.2\.40$/);
+    assert.match(byName.get(DEMO_MONITORS['drucker-eg']?.name ?? '')?.lastMessage ?? '', /^Keine Antwort von 192\.168\.10\.40$/);
     assert.match(byName.get(DEMO_MONITORS.wiki?.name ?? '')?.lastMessage ?? '', /Zertifikat läuft in 8 Tagen ab/);
   });
 
+  // Kit README: example ranges or the Muster GmbH (LAN 192.168.10.0/24, muster.example, muster.internal).
   test('only example addresses and domains', async () => {
     const { body: list } = await client.json<MonitorListItem[]>('GET', '/api/monitors');
     for (const item of list) {
-      for (const ip of item.target.match(/\d+\.\d+\.\d+\.\d+/g) ?? []) assert.match(ip, /^(192\.0\.2|198\.51\.100|203\.0\.113)\./, item.target);
-      for (const host of item.target.match(/[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]+/gi) ?? []) assert.match(host, /\.example$/, item.target);
+      for (const ip of item.target.match(/\d+\.\d+\.\d+\.\d+/g) ?? []) assert.match(ip, /^(192\.0\.2|198\.51\.100|203\.0\.113|192\.168\.10)\./, item.target);
+      for (const host of item.target.match(/[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]+/gi) ?? []) assert.match(host, /\.(example|internal)$/, item.target);
     }
   });
 

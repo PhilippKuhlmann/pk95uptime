@@ -181,7 +181,8 @@ Nach `ui-kit/README.md` → „Demo mode“ in PK95 Core v1.39.0, `server/demo.t
 - **Daten:** bei jedem Start eine frische SQLite in einem temporären Ordner (`pk95uptime-demo-*`), nie in `DATA_DIR`;
   beim Beenden gelöscht. Inhalt aus Core `app/Demo/Apps/UptimeDemo.php`: 13 Monitore, 24 h Heartbeats im echten
   Intervall, davor 10-Minuten-Schritte bis 30 Tage, Tagesstatistik über 90 Tage passend zu Cores 7/30/90-Tage-Werten,
-  Vorfälle, zwei Statusseiten, zwei abgeschaltete Kanäle. Zeiten relativ zum Start, nur Beispieladressen.
+  Vorfälle, zwei Statusseiten, zwei abgeschaltete Kanäle. Zeiten relativ zum Start. Adressen 1:1 wie in Core
+  (Muster-GmbH-LAN `192.168.10.0/24`, `198.51.100.24`, Resolver `1.1.1.1` nur angezeigt).
 - **Anmeldung:** `demo` / `pk95-demo-2026`, angelegt beim Start. `AuthState.demo` schaltet den Hinweis über dem
   Login-Formular und das Banner über jeder Seite ein (beide 1:1 aus den PK95:DEMO-Blöcken).
 - **Nichts nach außen:** der Scheduler und „Testen“ laufen gegen einen erfundenen Checker (drucker-eg bleibt offline,
