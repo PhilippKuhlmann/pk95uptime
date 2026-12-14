@@ -9,7 +9,7 @@ import { explainPasskeyError, PASSKEY_PATHS, passkeyCancelled, passkeyRequest, p
 import type { PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import { api } from './api.ts';
 
-type Props = { setupRequired: boolean; version: string; onAuthenticated: (state: AuthState) => void };
+type Props = { setupRequired: boolean; version: string; demo?: boolean; onAuthenticated: (state: AuthState) => void };
 
 const LABEL = 'block font-mono text-[11px] uppercase tracking-[0.12em] text-gray-500 dark:text-gray-400';
 const TAGLINE = 'Überwacht Webseiten, Server und Dienste, meldet Ausfälle und zeigt sie auf Statusseiten.';
@@ -85,7 +85,7 @@ function PasskeyLogin({ remember, onSignedIn }: { remember: boolean; onSignedIn:
  * passkey. Before the first login it creates the admin account with the one-time setup token from
  * the server log.
  */
-export function LoginPage({ setupRequired, version, onAuthenticated }: Props) {
+export function LoginPage({ setupRequired, version, demo = false, onAuthenticated }: Props) {
   const [setupToken, setSetupToken] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -156,6 +156,11 @@ export function LoginPage({ setupRequired, version, onAuthenticated }: Props) {
             )}
 
             <form ref={formRef} onSubmit={onSubmit} noValidate>
+              {demo && (
+                <p className="mb-5 rounded-md bg-cerulean-50 px-3 py-2 text-sm text-cerulean-800 dark:bg-cerulean-950 dark:text-cerulean-200" data-demo-login>
+                  Demo-Modus: Benutzer <strong>demo</strong>, Passwort <strong>pk95-demo-2026</strong>
+                </p>
+              )}
               <ErrorBanner message={formError} />
 
               {setupRequired && (

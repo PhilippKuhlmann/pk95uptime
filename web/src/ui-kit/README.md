@@ -1,6 +1,6 @@
 # PK95 UI-Kit (vendored)
 
-Copied from PK95 Core **v1.38.3**, `ui-kit/` (the passkey only through the button below the login form, no conditional UI):
+Copied from PK95 Core **v1.39.0**, `ui-kit/` (demo mode: the PK95:DEMO blocks of `login.html` and `layout.html`):
 
 | Here | From Core |
 |---|---|
@@ -10,6 +10,7 @@ Copied from PK95 Core **v1.38.3**, `ui-kit/` (the passkey only through the butto
 | `../../public/ui/theme.js` | `ui-kit/dist/theme.js` (light/dark before the page draws) |
 | `../../public/ui/logos/uptime.svg` | `ui-kit/dist/logos/uptime.svg` |
 | `../../public/ui/` (all of it) | `ui-kit/dist/` complete (`pk95.css`, `pk95.js`, `icons.svg`, fonts, logos), copied as is |
+| `DemoBanner` in `../kit/Layout.tsx`, `data-demo-login` in `../admin/Login.tsx` | the PK95:DEMO blocks of `templates/layout.html` and `templates/login.html`: same text and classes |
 | `../lib/passkeys.ts`, `../admin/pages/Account.tsx`, passkey block in `../admin/Login.tsx` | `ui-kit/src/passkeys.js`, `templates/account.html`, `templates/login.html`: same paths, texts and 423 sequence, rebuilt in React |
 
 `web/src/styles/app.css` builds the stylesheet with Tailwind 4 from `theme.css` (the way the kit's

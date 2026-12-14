@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { Button, ErrorBanner, Field, FormSection, Kv, PageHeader, Panel, PasswordInput } from '../../kit/kit.tsx';
 import { useNotice } from '../../kit/overlays.tsx';
-import { ApiFailure, errorMessage } from '../../lib/http.ts';
+import { ApiFailure, errorMessage, isDemoLocked } from '../../lib/http.ts';
 import { api } from '../api.ts';
 
 /** Account and password. Logging out is also in the user menu of the top bar. */
@@ -50,7 +50,7 @@ export function SettingsPage({ username, onLoggedOut }: { username: string | nul
       if (cause instanceof ApiFailure && Object.keys(cause.fields).length > 0) {
         setFields(cause.fields);
         focusInvalidField();
-      } else {
+      } else if (!isDemoLocked(cause)) {
         setFormError(errorMessage(cause));
       }
     } finally {

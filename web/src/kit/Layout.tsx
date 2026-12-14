@@ -176,6 +176,8 @@ type ShellProps = {
   version: string;
   onLogout: () => void;
   onHome: (event: MouseEvent<HTMLAnchorElement>) => void;
+  /** Demo mode: the demo banner above every page. */
+  demo?: boolean;
   children: ReactNode;
 };
 
@@ -187,8 +189,24 @@ function storedCollapsed(): boolean {
   }
 }
 
+/** The block between PK95:DEMO in layout.html: on every page, only in demo mode. */
+export function DemoBanner() {
+  return (
+    <div
+      className="m-3 mb-0 flex items-center gap-2 rounded-lg border border-cerulean-200 bg-cerulean-50 px-3 py-2 text-sm text-cerulean-800 dark:border-cerulean-900 dark:bg-cerulean-950 dark:text-cerulean-200"
+      role="note"
+      data-demo-banner
+    >
+      <Icon name="info" className="h-4 w-4 shrink-0" />
+      <span>
+        <strong>Demo</strong>: Alle Daten sind Beispieldaten, nichts davon ist echt. Änderungen werden regelmäßig zurückgesetzt.
+      </span>
+    </div>
+  );
+}
+
 /** layout.html: the frame of every signed-in page. */
-export function Shell({ nav, user, userLinks = [], version, onLogout, onHome, children }: ShellProps) {
+export function Shell({ nav, user, userLinks = [], version, onLogout, onHome, demo = false, children }: ShellProps) {
   const [collapsed, setCollapsed] = useState(storedCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -259,7 +277,10 @@ export function Shell({ nav, user, userLinks = [], version, onLogout, onHome, ch
 
       <div className={cx('mt-16 lg:ml-64', collapsed && 'lg:ml-0!')} />
 
-      <main className={cx('lg:ml-64 pb-10', collapsed && 'lg:ml-0!')}>{children}</main>
+      <main className={cx('lg:ml-64 pb-10', collapsed && 'lg:ml-0!')}>
+        {demo && <DemoBanner />}
+        {children}
+      </main>
     </>
   );
 }

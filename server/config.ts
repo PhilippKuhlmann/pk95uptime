@@ -22,6 +22,11 @@ export type Config = {
   webRoot: string;
   /** Set when PK95 Core runs this instance (PK95_CORE_MODE=1): see PK95 Core, docs/app-protocol.md. */
   core: CoreConfig | null;
+  /**
+   * Demo mode (PK95_DEMO=1, ui-kit README → "Demo mode"): sample data in a temporary directory,
+   * fake checks, no notification leaves the app. Always false under PK95 Core.
+   */
+  demo: boolean;
 };
 
 export type CoreConfig = {
@@ -80,6 +85,8 @@ function parseUiUrl(raw: string | undefined): { origin: string; rpId: string } |
   return { origin: url.origin, rpId: url.hostname };
 }
 
+const TRUE_WORDS = new Set(['1', 'true', 'yes', 'on']);
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const publicUrl = parsePublicUrl(env.PUBLIC_URL);
   const port = parseIntInRange('PORT', env.PORT, 3001, 0, 65535);
@@ -97,5 +104,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     retentionDays: parseIntInRange('RETENTION_DAYS', env.RETENTION_DAYS, 30, 1, 3650),
     webRoot: resolve(import.meta.dirname, '../dist/web'),
     core: parseCore(env),
+    demo: TRUE_WORDS.has((env.PK95_DEMO ?? '').trim().toLowerCase()) && env.PK95_CORE_MODE !== '1',
   };
 }

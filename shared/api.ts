@@ -319,6 +319,8 @@ export type AuthState = {
   csrfToken: string | null;
   /** Version of the app, shown in the sidebar and on the login page. */
   version: string;
+  /** Demo mode (PK95_DEMO=1): the login page shows the demo login, every page the demo banner. */
+  demo: boolean;
 };
 export type SetupInput = { setupToken: string; username: string; password: string };
 /** remember: "Angemeldet bleiben", the session lasts 30 days instead of ending with the browser. */
