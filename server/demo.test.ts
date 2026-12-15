@@ -9,14 +9,16 @@ import net from 'node:net';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { after, before, describe, test } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import { serve } from '@hono/node-server';
 import type { AuthState, Channel, MonitorConfig, MonitorDetail, MonitorInput, MonitorListItem, StatusPageConfig } from '../shared/api.ts';
 import { runChecker } from './checks/index.ts';
 import { loadConfig } from './config.ts';
+import { DEMO_ALLOWED_WRITES } from './demo-lock.ts';
 import { DEMO_LOCKED, DEMO_MONITORS, DEMO_NOT_SENT, DEMO_PASSWORD, DEMO_USERNAME } from './demo.ts';
 import { publicFetch } from './public-port.ts';
 import { openRuntime, type Runtime } from './runtime.ts';
-import { Client, tempDir, testConfig, waitFor } from './test-helpers.ts';
+import { atEnd, Client, setupAdmin, startServer, tempDir, testConfig, waitFor } from './test-helpers.ts';
 
 /*
  * PK95_DEMO=1 (ui-kit README → "Demo mode"): the app starts the way server/index.ts starts it,
@@ -82,7 +84,7 @@ function guardNetwork(): void {
 }
 
 function releaseNetwork(): void {
-  for (const undo of restore.reverse()) undo();
+  for (const undo of restore.splice(0).reverse()) undo();
   syncBuiltinESMExports();
 }
 
@@ -267,42 +269,19 @@ describe('demo mode', () => {
     assert.ok(statuses.includes(429), statuses.join(','));
   });
 
-  test('visitors may change things; checks and notifications stay inside the app', async () => {
-    const created = await client.json<MonitorDetail>('POST', '/api/monitors', {
-      name: 'Webseite',
-      intervalSeconds: 60,
-      timeoutSeconds: 10,
-      retries: 0,
-      retryIntervalSeconds: 30,
-      channelIds: [],
-      group: 'Besuch',
-      config: { type: 'http', url: 'https://www.example.com/', method: 'GET', acceptedStatus: '200-299', followRedirects: true, ignoreTlsErrors: false, certWarnDays: 14 },
-    } satisfies MonitorInput);
-    assert.equal(created.status, 201);
-
-    const { body: list } = await client.json<MonitorListItem[]>('GET', '/api/monitors');
-    for (const item of list) assert.equal((await client.json('POST', `/api/monitors/${item.id}/check-now`)).status, 200, item.name);
-    await waitFor(() => runtime.monitors.get(created.body.id)?.status === 'up', 5000, 'the new monitor is up');
-    const printer = list.find((m) => m.name === 'drucker-eg');
-    assert.equal(runtime.monitors.get(printer?.id ?? '')?.status, 'down', 'drucker-eg stays down');
-
-    const configs = [
-      { type: 'http', url: 'https://shop.example.com/', method: 'GET', acceptedStatus: '200-299', followRedirects: true, ignoreTlsErrors: false, certWarnDays: 14 },
-      { type: 'tcp', host: '192.0.2.30', port: 22 },
-      { type: 'ping', host: '192.0.2.31' },
-      { type: 'dns', host: 'example.com', recordType: 'A' },
-      { type: 'certificate', host: 'example.com', port: 443, warnDays: 14 },
-    ];
-    for (const config of configs) {
-      const answer = await client.json<{ status: string; message: string }>('POST', '/api/monitors/test', {
-        name: 'Test', intervalSeconds: 60, timeoutSeconds: 5, retries: 0, retryIntervalSeconds: 30, channelIds: [], config,
-      });
-      assert.equal(answer.status, 200, config.type);
-      assert.equal(answer.body.status, 'up', `${config.type}: ${answer.body.message}`);
+  test('the checks go on inside the app, and notifications go nowhere', async () => {
+    const printer = runtime.monitors.list().find((m) => m.name === 'drucker-eg');
+    const router = runtime.monitors.list().find((m) => m.type === 'ping' && m.status === 'up');
+    assert.ok(printer && router);
+    for (const row of [printer, router]) {
+      const before = row.last_check_at ?? 0;
+      await runtime.scheduler.checkNow(row.id);
+      await waitFor(() => (runtime.monitors.get(row.id)?.last_check_at ?? 0) > before, 5000, `a new heartbeat of ${row.name}`);
     }
+    assert.equal(runtime.monitors.get(printer.id)?.status, 'down', 'drucker-eg stays down');
+    assert.equal(runtime.monitors.get(router.id)?.status, 'up');
 
-    // An alert would go nowhere: the channels of the demo do not reach out.
-    const stored = runtime.channels.getStored((await client.json<Channel[]>('GET', '/api/channels')).body[0]?.id ?? '');
+    const stored = runtime.channels.getStored(runtime.channels.list()[0]?.id ?? '');
     assert.ok(stored);
     assert.equal(await runtime.notifier.sendTest(stored, { title: 'Test', text: 'Test' } as never), DEMO_NOT_SENT);
     runtime.notifier.dispatch([stored], { title: 'Test', text: 'Test' } as never);
@@ -313,6 +292,182 @@ describe('demo mode', () => {
   test('nothing left the app', () => {
     assert.deepEqual(attempts, []);
     assert.deepEqual(readdirSync(volume), []);
+  });
+});
+
+// ── Read-only ───────────────────────────────────────────────────────────
+
+describe('the demo is read-only', () => {
+  let runtime: Runtime;
+  let client: Client;
+  let url: string;
+  let ids: Record<string, string>;
+  let pushToken: string;
+
+  /** Every table except the sessions, which logging in and out changes. */
+  const snapshot = (): Record<string, string[]> => {
+    const tables = runtime.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'sessions' ORDER BY name").all() as { name: string }[];
+    assert.ok(tables.length >= 6, 'the snapshot covers the tables of the app');
+    return Object.fromEntries(tables.map(({ name }) => [name, runtime.db.prepare(`SELECT * FROM "${name}"`).all().map((row) => JSON.stringify(row)).sort()]));
+  };
+  const unchanged = (before: Record<string, string[]>, what: string): void => {
+    const after = snapshot();
+    for (const table of Object.keys(before)) assert.ok(isDeepStrictEqual(after[table], before[table]), `${what} changed the table ${table}`);
+  };
+
+  const httpConfig = { type: 'http', url: 'https://www.example.com/', method: 'GET', acceptedStatus: '200-299', followRedirects: true, ignoreTlsErrors: false, certWarnDays: 14 } as const;
+  const monitorBody = { name: 'Fremder Text', intervalSeconds: 60, timeoutSeconds: 5, retries: 0, retryIntervalSeconds: 30, channelIds: [], group: 'Besuch', config: httpConfig };
+  const channelBody = { name: 'Fremder Text', enabled: true, defaultForNewMonitors: true, config: { type: 'discord', webhookUrl: 'https://discord.com/api/webhooks/1/demo' } };
+  const pageBody = { slug: 'fremder-text', enabled: true, title: 'Fremder Text', description: 'Fremder Text', range: '30d', monitors: [] };
+  /** Bodies the app would accept outside the demo, so that only the lock can refuse them. */
+  const BODIES: Record<string, unknown> = {
+    'POST /api/auth/password': { currentPassword: DEMO_PASSWORD, newPassword: 'ein-neues-passwort' },
+    'POST /api/monitors': monitorBody,
+    'PUT /api/monitors/:id': monitorBody,
+    'POST /api/monitors/groups/rename': { from: 'Apps', to: 'Fremder Text' },
+    'POST /api/channels': channelBody,
+    'PUT /api/channels/:id': channelBody,
+    'POST /api/channels/telegram/chats': { botToken: '123456789:demo-kein-echter-token' },
+    'POST /api/status-pages': pageBody,
+    'PUT /api/status-pages/:id': pageBody,
+    'POST /account/confirm': { password: DEMO_PASSWORD },
+  };
+
+  const key = (route: { method: string; path: string }): string => `${route.method} ${route.path}`;
+  /** Every route of the app; middleware and the 404 fallbacks are registered as ALL with a wildcard. */
+  const routes = (): { method: string; path: string }[] => {
+    const seen = new Map(runtime.app.routes.filter((r) => !(r.method === 'ALL' && r.path.includes('*'))).map((r) => [key(r), { method: r.method, path: r.path }]));
+    return [...seen.values()];
+  };
+  const fill = (path: string): string => path.replace(':token', pushToken).replace(':slug', 'muster-gmbh').replace(':id', ids[path.split('/')[2] ?? ''] ?? 'abc');
+
+  before(async () => {
+    guardNetwork();
+    attempts.length = 0;
+    // Without start(): no check runs in the background, so every change comes from a request.
+    const opened = await openRuntime({ ...testConfig(), demo: true });
+    runtime = opened.runtime;
+    const push = runtime.monitors.create({ ...monitorBody, name: 'Sicherung', config: { type: 'push' } } as unknown as MonitorInput, Date.now());
+    pushToken = push.push_token ?? '';
+    assert.match(pushToken, /^[A-Za-z0-9_-]{43}$/);
+    ids = {
+      monitors: runtime.monitors.list().find((m) => m.type === 'http')?.id ?? '',
+      channels: runtime.channels.list()[0]?.id ?? '',
+      'status-pages': runtime.statusPage.list()[0]?.id ?? '',
+    };
+    for (const [name, id] of Object.entries(ids)) assert.ok(id, name);
+    const server = await new Promise<Server>((resolve) => {
+      const instance = serve({ fetch: runtime.app.fetch, port: 0, hostname: '127.0.0.1' }, () => resolve(instance as Server));
+    });
+    url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    atEnd(async () => {
+      server.close();
+      server.closeAllConnections();
+      await runtime.stop();
+      opened.dispose();
+    });
+    client = new Client(url);
+    // The first visit ever creates the random secret behind the public keys (server/statuspage.ts).
+    // No visitor influences it; with it in place, reading may not change a single row.
+    await client.json('GET', '/api/public/status');
+    assert.equal((await client.json('POST', '/api/auth/login', { username: DEMO_USERNAME, password: DEMO_PASSWORD })).status, 200);
+  });
+
+  after(() => releaseNetwork());
+
+  test('every writing route that is not on the allow-list answers 403 and changes nothing', async () => {
+    const open = new Set(DEMO_ALLOWED_WRITES.map(key));
+    const writing = routes().filter((r) => r.method !== 'GET' && !open.has(key(r)));
+    assert.ok(writing.length >= 18, `only ${writing.length} writing routes found`);
+    for (const known of Object.keys(BODIES)) assert.ok(writing.some((r) => key(r) === known), `${known} is no route any more`);
+    const before = snapshot();
+    for (const route of writing) {
+      const method = route.method === 'ALL' ? 'POST' : route.method;
+      const answer = await client.json(method, fill(route.path), method === 'DELETE' ? undefined : (BODIES[key(route)] ?? {}));
+      assert.equal(answer.status, 403, key(route));
+      assert.deepEqual(answer.body, { error: DEMO_LOCKED }, key(route));
+      unchanged(before, key(route));
+    }
+  });
+
+  test('a route nobody has written yet is locked too', async () => {
+    for (const [method, path] of [['POST', '/api/wartungsfenster'], ['PATCH', `/api/monitors/${ids.monitors}`], ['PUT', '/api/einstellungen'], ['POST', '/api/backup/import'], ['DELETE', '/status/muster-gmbh'], ['POST', '/api/monitors/test/'], ['POST', '/core/backup/prepare']] as const) {
+      const answer = await client.json(method, path, method === 'DELETE' ? undefined : {});
+      assert.equal(answer.status, 403, `${method} ${path}`);
+      assert.deepEqual(answer.body, { error: DEMO_LOCKED }, `${method} ${path}`);
+    }
+  });
+
+  test('push URLs are locked with every method, they write with GET too', async () => {
+    const before = snapshot();
+    for (const method of ['GET', 'HEAD', 'POST']) {
+      for (const path of [`/api/push/${pushToken}?status=down&msg=Fremder%20Text`, `/api/%70ush/${pushToken}?status=down`]) {
+        const response = await fetch(`${url}${path}`, { method });
+        assert.equal(response.status, 403, `${method} ${path}`);
+      }
+    }
+    unchanged(before, 'a push URL');
+  });
+
+  test('reading keeps working and changes nothing', async () => {
+    const refused = new Set(['/api/push/:token', '/login/passkey/options', '/account/passkeys/options']);
+    const notFound = new Set(['/core/health', '/core/manifest']);
+    const before = snapshot();
+    for (const route of routes().filter((r) => r.method === 'GET')) {
+      const abort = new AbortController();
+      const response = await fetch(url + fill(route.path), { headers: { Cookie: client.cookieHeader() ?? '' }, signal: abort.signal });
+      // Without start() the scheduler does not run, which /api/health reports.
+      const expected = refused.has(route.path) ? 403 : notFound.has(route.path) ? 404 : route.path === '/api/health' ? 503 : 200;
+      assert.equal(response.status, expected, key(route));
+      abort.abort();
+      unchanged(before, key(route));
+    }
+  });
+
+  test('the allow-listed requests work and change nothing', async () => {
+    const before = snapshot();
+    const done = new Set<string>();
+    const call = async <T>(route: string, body: unknown, path = fill(route.split(' ')[1] ?? ''), as = client): Promise<{ status: number; body: T }> => {
+      done.add(route);
+      return as.json<T>('POST', path, body);
+    };
+
+    const visitor = new Client(url);
+    await visitor.json('GET', '/api/auth/state');
+    assert.equal((await call('POST /api/auth/login', { username: DEMO_USERNAME, password: DEMO_PASSWORD }, undefined, visitor)).status, 200);
+    assert.equal((await call('POST /api/auth/logout', {}, undefined, visitor)).status, 200);
+    assert.equal((await visitor.json('GET', '/api/monitors')).status, 401);
+    assert.equal((await client.json('GET', '/api/monitors')).status, 200, 'another visitor stays signed in');
+
+    for (const config of [httpConfig, { type: 'tcp', host: '192.0.2.30', port: 22 }, { type: 'ping', host: '192.0.2.31' }, { type: 'dns', host: 'example.com', recordType: 'A' }, { type: 'certificate', host: 'example.com', port: 443, warnDays: 14 }]) {
+      const answer = await call<{ status: string; message: string }>('POST /api/monitors/test', { timeoutSeconds: 5, config });
+      assert.equal(answer.status, 200, config.type);
+      assert.equal(answer.body.status, 'up', `${config.type}: ${answer.body.message}`);
+    }
+
+    const startedAt = Date.now();
+    for (const row of runtime.monitors.list().filter((m) => m.type !== 'push')) {
+      const answer = await call<MonitorDetail>('POST /api/monitors/:id/check-now', undefined, `/api/monitors/${row.id}/check-now`);
+      assert.equal(answer.status, 200, row.name);
+      assert.equal(answer.body.status, row.status, row.name);
+      assert.equal(answer.body.lastMessage, row.last_message, row.name);
+      assert.ok((answer.body.lastCheckAt ?? 0) >= startedAt, `${row.name}: the visitor sees a fresh check`);
+    }
+
+    unchanged(before, 'an allow-listed request');
+    assert.deepEqual([...done].sort(), DEMO_ALLOWED_WRITES.map(key).sort(), 'this test covers the whole allow-list');
+    for (const entry of DEMO_ALLOWED_WRITES) {
+      assert.ok(routes().some((r) => key(r) === key(entry)), `${key(entry)} is no route`);
+      assert.ok(entry.why.length > 20, `${key(entry)} says why`);
+    }
+  });
+
+  test('nothing left the app', () => assert.deepEqual(attempts, []));
+
+  test('outside the demo the same request is stored', async () => {
+    const server = await startServer({ startScheduler: false });
+    const admin = await setupAdmin(server);
+    assert.equal((await admin.json('POST', '/api/status-pages', pageBody)).status, 201);
   });
 });
 

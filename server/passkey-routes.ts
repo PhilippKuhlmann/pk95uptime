@@ -83,7 +83,8 @@ export function registerPasskeyRoutes(app: Hono<AppEnv>, deps: Deps): void {
       if (!session) throw new HttpError(401, 'Bitte zuerst anmelden');
       c.set('session', session);
     }
-    // Demo mode: the list shows none, everything else is refused (ui-kit README → "Demo mode").
+    // Demo mode: the list shows none, and the options for a new or existing passkey are refused too.
+    // Writing requests do not get here (server/demo-lock.ts).
     if (config.demo) {
       c.header('Cache-Control', 'no-store');
       if (method === 'GET' && path === '/account/passkeys') return c.json([]);

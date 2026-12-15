@@ -97,7 +97,7 @@ Lege einen Ordner an, zum Beispiel `pk95uptime`, mit diesen zwei Dateien.
 ```yaml
 services:
   pk95uptime:
-    image: ghcr.io/philippkuhlmann/pk95-uptime:1.6.0
+    image: ghcr.io/philippkuhlmann/pk95-uptime:1.7.0
     restart: unless-stopped
     environment:
       PUBLIC_URL: https://uptime.example.com   # Basis der Push-URLs, https setzt sichere Cookies
@@ -213,7 +213,7 @@ Weitere Wege und Themen in [docs/BETRIEB.md](docs/BETRIEB.md):
 Zum Ausprobieren ohne Einrichtung:
 
 ```bash
-docker run --rm -p 3001:3001 -e PK95_DEMO=1 ghcr.io/philippkuhlmann/pk95-uptime:1.6.0
+docker run --rm -p 3001:3001 -e PK95_DEMO=1 ghcr.io/philippkuhlmann/pk95-uptime:1.7.0
 ```
 
 Dann <http://localhost:3001> öffnen und mit Benutzer `demo` und Passwort `pk95-demo-2026` anmelden; die Login-Seite zeigt
@@ -223,10 +223,12 @@ Statusseiten, eine davon öffentlich unter `/status/muster-gmbh`. Der Verlauf l�
 - Es verlässt nichts den Container: keine echten Prüfungen, keine Benachrichtigungen. Die Adressen sind
   Beispiele (das LAN `192.168.10.0/24` der Muster GmbH, `*.muster.example`, `198.51.100.0/24`). Der öffentliche Resolver
   `1.1.1.1` wird nur angezeigt, nie angefragt.
-- Die Daten liegen in einem temporären Ordner, nie in `/data`, und sind bei jedem Start frisch. Änderungen gehen beim
-  Neustart verloren.
-- Passwort ändern, Passkeys, der Kanal-Test und die Telegram-Chat-Suche sind gesperrt und melden „In der Demo nicht
-  möglich.“ Das Anmelde-Limit gilt auch hier.
+- Die Demo ist schreibgeschützt: Alles lässt sich ansehen, durchsuchen und öffnen, auch die Formulare. Speichern, Ändern
+  und Löschen ist gesperrt und meldet „In der Demo nicht möglich.“ Das gilt für Monitore, Statusseiten, Kanäle,
+  Push-URLs, Passwort und Passkeys. So kann niemand eigene Texte auf eine öffentliche Statusseite bringen.
+- „Testen“ im Monitor-Formular und „Jetzt prüfen“ zeigen ein erfundenes Ergebnis, ohne etwas zu speichern. Das
+  Anmelde-Limit gilt auch hier.
+- Die Daten liegen in einem temporären Ordner, nie in `/data`, und sind bei jedem Start frisch.
 
 ## Konfiguration
 

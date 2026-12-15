@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MonitorSummary, StatusPageConfig, StatusPageInput, StatusPageMonitorConfig, StatusPageRange } from '../../../../../shared/api.ts';
 import { Checkbox, cx, ErrorBanner, Field, FieldError, FormSection, IconButton, LinkButton, Select, Textarea, TextInput } from '../../../kit/kit.tsx';
 import { Modal, useConfirm } from '../../../kit/overlays.tsx';
-import { ApiFailure, errorMessage } from '../../../lib/http.ts';
+import { ApiFailure, errorMessage, isDemoLocked } from '../../../lib/http.ts';
 import { api } from '../../api.ts';
 import { linkHandler } from '../../router.ts';
 import { STATUS } from '../../status.tsx';
@@ -205,7 +205,7 @@ export function StatusPageForm({ page, pages, monitors, onClose, onSaved, onDele
           .filter(([key]) => !TOP_FIELDS.has(key) && !ENTRY_FIELD.test(key))
           .map(([, message]) => message);
         if (rest.length > 0) setFormError(rest.join(' '));
-      } else {
+      } else if (!isDemoLocked(cause)) {
         setFormError(errorMessage(cause));
       }
       setFailedSaves((count) => count + 1);
