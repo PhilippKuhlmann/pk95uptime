@@ -5,7 +5,7 @@ import { Icon } from '../kit/icons.tsx';
 import { Modal, useNotice } from '../kit/overlays.tsx';
 import { formatLatency } from '../lib/format.ts';
 import { groupNames } from '../lib/groups.ts';
-import { ApiFailure, errorMessage } from '../lib/http.ts';
+import { ApiFailure, errorMessage, isDemoLocked } from '../lib/http.ts';
 import { draftFrom, emptyDraft, type Draft } from '../lib/monitorDraft.ts';
 import { api } from './api.ts';
 import { linkHandler } from './router.ts';
@@ -124,7 +124,7 @@ export function MonitorFormDialog({ monitor, onClose, onSaved }: Props) {
 
   const showErrors = (cause: unknown) => {
     if (cause instanceof ApiFailure && Object.keys(cause.fields).length > 0) setFields(cause.fields);
-    else setFormError(errorMessage(cause));
+    else if (!isDemoLocked(cause)) setFormError(errorMessage(cause));
   };
 
   const onTest = async () => {

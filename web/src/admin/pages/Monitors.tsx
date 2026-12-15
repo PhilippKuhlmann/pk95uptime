@@ -6,7 +6,7 @@ import { Modal, useConfirm, useNotice } from '../../kit/overlays.tsx';
 import { formatDate, formatDuration, formatLatency, formatPercent, formatRelative } from '../../lib/format.ts';
 import { buildSections, groupNames, matchesSearch, sameGroupName } from '../../lib/groups.ts';
 import { useNow } from '../../lib/hooks.ts';
-import { ApiFailure, errorMessage } from '../../lib/http.ts';
+import { ApiFailure, errorMessage, isDemoLocked } from '../../lib/http.ts';
 import { liveMonitor } from '../../lib/monitorDraft.ts';
 import { api } from '../api.ts';
 import { MonitorFormDialog } from '../MonitorForm.tsx';
@@ -223,7 +223,7 @@ function GroupRenameDialog({ group, names, onClose }: { group: string; names: st
     } catch (cause) {
       const message = cause instanceof ApiFailure ? cause.fields.to : undefined;
       if (message) setFieldError(message);
-      else setFormError(errorMessage(cause));
+      else if (!isDemoLocked(cause)) setFormError(errorMessage(cause));
       setSaving(false);
     }
   };

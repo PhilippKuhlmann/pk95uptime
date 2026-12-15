@@ -11,6 +11,7 @@ import { CSRF_COOKIE, CSRF_HEADER, CSRF_TTL_S, csrfMatches, newCsrfToken, SESSIO
 import { ChannelValidationError, type ChannelStore } from './channels.ts';
 import { runChecker } from './checks/index.ts';
 import { DEMO_LOCKED } from './demo.ts';
+import { lockedInDemo } from './demo-lock.ts';
 import type { Checker } from './checks/common.ts';
 import type { Config } from './config.ts';
 import { APP_VERSION, bearerMatches, manifest } from './core.ts';
@@ -169,10 +170,6 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   const attempts = deps.attempts ?? new AttemptGuard({ now });
   const pushLimiter = deps.pushLimiter ?? new RateLimiter({ limit: 60, windowMs: 60_000, now });
   const check = deps.check ?? runChecker;
-  /** Demo mode: nothing that changes the account or reaches outside the app (ui-kit README → "Demo mode"). */
-  const refuseInDemo = (): void => {
-    if (config.demo) throw new HttpError(403, DEMO_LOCKED);
-  };
   const sseKeepaliveMs = deps.sseKeepaliveMs ?? 25_000;
   const publicOrigin = config.publicUrl ? new URL(config.publicUrl).origin : null;
 
@@ -321,6 +318,15 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     await next();
     if (!c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store');
   });
+
+  // Demo mode is read-only. Before every route, also /account, /login and /core, so that a new
+  // one is locked by default. What stays open is listed in server/demo-lock.ts.
+  if (config.demo) {
+    app.use('*', async (c, next) => {
+      if (lockedInDemo(c.req.method, c.req.path)) throw new HttpError(403, DEMO_LOCKED);
+      return next();
+    });
+  }
 
   // CSRF: a cross-site form can only send a few content types, and a browser always
   // names the origin of a cross-site fetch.
@@ -478,7 +484,6 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.post('/api/auth/password', async (c) => {
-    refuseInDemo();
     const input = await readBody(c, passwordChangeSchema);
     const session = c.get('session');
     const { result: correct, refund } = await checkPassword(c, 'password', () => auth.verifyCurrentPassword(session.userId, input.currentPassword));
@@ -580,6 +585,12 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     if (row.type === 'push') {
       throw new HttpError(400, 'Push-Monitore lassen sich nicht aktiv prüfen: Sie warten auf ein Signal von außen');
     }
+    if (config.demo) {
+      // Read-only: the visitor sees an invented result, the stored history stays as it is.
+      const current = detail(c, row);
+      const result = await check(current.config, row.timeout_seconds * 1000);
+      return c.json<MonitorDetail>({ ...current, lastCheckAt: now(), lastLatencyMs: result.latencyMs, lastMessage: result.message });
+    }
     await scheduler.checkNow(row.id);
     const updated = monitors.get(row.id);
     if (!updated) throw notFound('Der Monitor');
@@ -623,7 +634,6 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.post('/api/channels/telegram/chats', async (c) => {
-    refuseInDemo();
     const input = await readBody(c, telegramChatsSchema);
     let token = input.botToken;
     if (!token && input.channelId) {
@@ -642,7 +652,6 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.post('/api/channels/:id/test', async (c) => {
-    refuseInDemo();
     const stored = channels.getStored(c.req.param('id'));
     if (!stored) throw notFound('Der Kanal');
     const error = await notifier.sendTest(stored, testMessage(stored.name));

@@ -186,8 +186,13 @@ Nach `ui-kit/README.md` → „Demo mode“ in PK95 Core v1.39.0, `server/demo.t
 - **Anmeldung:** `demo` / `pk95-demo-2026`, angelegt beim Start. `AuthState.demo` schaltet den Hinweis über dem
   Login-Formular und das Banner über jeder Seite ein (beide 1:1 aus den PK95:DEMO-Blöcken).
 - **Nichts nach außen:** der Scheduler und „Testen“ laufen gegen einen erfundenen Checker (drucker-eg bleibt offline,
-  wiki behält die Zertifikatswarnung, neue Monitore sind online); der Notifier verschickt nichts und trägt „In der Demo
+  wiki behält die Zertifikatswarnung, jedes andere Ziel ist online); der Notifier verschickt nichts und trägt „In der Demo
   werden keine Benachrichtigungen verschickt.“ als Fehler ein.
-- **Gesperrt** mit `403 {"error": "In der Demo nicht möglich."}`, die Oberfläche zeigt das als Toast:
-  `POST /api/auth/password`, `POST /api/channels/:id/test`, `POST /api/channels/telegram/chats`, alle Passkey-Pfade
-  außer `GET /account/passkeys` (liefert `[]`). Das Anmelde-Limit bleibt an.
+- **Schreibgeschützt:** eine Middleware vor allen Routen (`server/app.ts`) lehnt jede Anfrage außer `GET`, `HEAD` und
+  `OPTIONS` mit `403 {"error": "In der Demo nicht möglich."}` ab, auch unter `/account`, `/login` und `/core`. Eine neue
+  Route ist damit von selbst gesperrt. `/api/push/*` ist mit jeder Methode gesperrt, weil dort auch `GET` schreibt.
+  Die Oberfläche zeigt die Antwort als Toast.
+- **Ausnahmen** stehen nur in `server/demo-lock.ts`, jede mit Begründung: `POST /api/auth/login`,
+  `POST /api/auth/logout`, `POST /api/monitors/test` und `POST /api/monitors/:id/check-now`. „Jetzt prüfen“ liefert in
+  der Demo ein erfundenes Ergebnis und speichert keinen Heartbeat. Das Anmelde-Limit bleibt an.
+- **Passkeys:** `GET /account/passkeys` liefert `[]`, die Options-Pfade antworten ebenfalls mit 403.

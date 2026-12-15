@@ -170,7 +170,7 @@ function jitter(latency: number, random: () => number): number {
 /**
  * Answers like the real checkers, without touching the network. The sample monitors keep their
  * state (drucker-eg stays down, the certificate of wiki stays close to expiry); every other
- * monitor, e.g. one a visitor adds, is up with an invented latency.
+ * target, e.g. one a visitor tries with "Testen", is up with an invented latency.
  */
 export function demoChecker(startedAt: number, now: () => number = Date.now, random: () => number = Math.random): Checker<MonitorConfig> {
   const scripts = new Map<string, DemoMonitor>();

@@ -6,7 +6,7 @@ import type { Channel, ChannelConfig, ChannelInput, ChannelType, TelegramChat } 
 import { Icon } from '../../../kit/icons.tsx';
 import { Button, Checkbox, cx, ErrorBanner, Field, FormSection, SecretInput, Select, TextInput } from '../../../kit/kit.tsx';
 import { Modal } from '../../../kit/overlays.tsx';
-import { ApiFailure, errorMessage } from '../../../lib/http.ts';
+import { ApiFailure, errorMessage, isDemoLocked } from '../../../lib/http.ts';
 import { api } from '../../api.ts';
 
 export const TYPE_LABELS: Record<ChannelType, string> = {
@@ -134,7 +134,7 @@ function TelegramChatFinder({ botToken, channelId, chatId, onPick }: { botToken:
       if (only) onPick(only.id);
     } catch (cause) {
       if (request !== latest.current) return;
-      setError((cause instanceof ApiFailure ? cause.fields['config.botToken'] : undefined) ?? errorMessage(cause));
+      if (!isDemoLocked(cause)) setError((cause instanceof ApiFailure ? cause.fields['config.botToken'] : undefined) ?? errorMessage(cause));
     } finally {
       if (request === latest.current) setBusy(false);
     }
@@ -254,7 +254,7 @@ export function ChannelDialog({ channel, onClose, onSaved }: ChannelDialogProps)
         const rest = Object.entries(cause.fields).filter(([key]) => !shown.includes(key));
         if (rest.length > 0) setFormError(rest.map(([, message]) => message).join(' '));
         requestAnimationFrame(() => bodyRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
-      } else {
+      } else if (!isDemoLocked(cause)) {
         setFormError(errorMessage(cause));
       }
     } finally {
