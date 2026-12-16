@@ -260,3 +260,10 @@ npm run typecheck
 
 Mehr zu Build, Releases und Tests in [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md), die Spezifikation in
 [docs/SPEC.md](docs/SPEC.md).
+
+## Lizenz
+
+PK95 Uptime ist freie Software unter der [GNU Affero General Public License, Version 3](LICENSE)
+(AGPL-3.0-only), Copyright © 2026 Philipp Kuhlmann. Du darfst es nutzen, ändern und weitergeben. Gibst du es weiter
+oder bietest du eine geänderte Version über ein Netzwerk an, gehört der Quellcode unter derselben Lizenz dazu.
+Mitgelieferte Bibliotheken, Schriften und Daten behalten ihre eigenen Lizenzen.
