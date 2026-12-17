@@ -97,7 +97,7 @@ Lege einen Ordner an, zum Beispiel `pk95uptime`, mit diesen zwei Dateien.
 ```yaml
 services:
   pk95uptime:
-    image: ghcr.io/philippkuhlmann/pk95-uptime:1.7.0
+    image: ghcr.io/philippkuhlmann/pk95-uptime:1.8.0
     restart: unless-stopped
     environment:
       PUBLIC_URL: https://uptime.example.com   # Basis der Push-URLs, https setzt sichere Cookies
@@ -213,7 +213,7 @@ Weitere Wege und Themen in [docs/BETRIEB.md](docs/BETRIEB.md):
 Zum Ausprobieren ohne Einrichtung:
 
 ```bash
-docker run --rm -p 3001:3001 -e PK95_DEMO=1 ghcr.io/philippkuhlmann/pk95-uptime:1.7.0
+docker run --rm -p 3001:3001 -e PK95_DEMO=1 ghcr.io/philippkuhlmann/pk95-uptime:1.8.0
 ```
 
 Dann <http://localhost:3001> öffnen und mit Benutzer `demo` und Passwort `pk95-demo-2026` anmelden; die Login-Seite zeigt

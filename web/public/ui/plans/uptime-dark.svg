@@ -1,0 +1,198 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 16 760 596" width="760" height="596">
+<!-- uptime: a heartbeat line and the checks of each service, one with an outage. Names and addresses are examples. -->
+<style>svg{--bg:#111827;--f:#16294a;--l:#28558f;--m:#3d7fcf;--t:#8ab8ec;--d:#5f94d6;--p:#59b0ff;--hi:#3391f0;--w:#f0a13a} text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; } .l { stroke: var(--l); stroke-width: 1.7; fill: none; } .m { stroke: var(--m); stroke-width: 2; fill: none; } .w { stroke: var(--w); stroke-width: 1.8; fill: none; } .h { fill: var(--hi); } .s { fill: var(--f); } .o { fill: var(--bg); } .wf { fill: var(--w); } .ph { stroke: var(--p); } .dash { stroke-dasharray: 7 5; } .t { font-size: 15px; font-weight: 500; fill: var(--t); } .d { font-size: 12.5px; fill: var(--d); } .wt { font-size: 12.5px; font-weight: 500; fill: var(--w); } .c { text-anchor: middle; } .e { text-anchor: end; } .p { stroke: var(--p); stroke-width: 3; stroke-linecap: round; fill: none; stroke-dasharray: 3 100; animation: run 6s linear infinite; } .pw { stroke: var(--w); } .k { fill: var(--p); animation: blink 4s ease-in-out infinite; } .on { animation: on 10s ease-in-out infinite; } .grow { transform-box: fill-box; transform-origin: left center; animation: grow 10s ease-in-out infinite; } .ping { transform-box: fill-box; transform-origin: center; animation: ping 4.5s ease-out infinite; } .x1 { animation: x1 9s ease-in-out infinite; } .x2 { animation: x2 9s ease-in-out infinite; opacity: 0; } .alt { animation: alt 10s ease-in-out infinite; opacity: 0; } .neu { animation: neu 10s ease-in-out infinite; } .fill { transform-box: fill-box; transform-origin: left center; animation: fill 10s ease-in-out infinite; } @keyframes run { from { stroke-dashoffset: 103; } to { stroke-dashoffset: 0; } } @keyframes blink { 50% { opacity: .25; } } @keyframes on { 0%, 100% { opacity: .16; } 12%, 80% { opacity: 1; } } @keyframes grow { 0% { transform: scaleX(0); } 25%, 90% { transform: scaleX(1); } 100% { transform: scaleX(0); } } @keyframes ping { from { transform: scale(.35); opacity: .9; } to { transform: scale(1); opacity: 0; } } @keyframes x1 { 0%, 44% { opacity: 1; } 50%, 94% { opacity: 0; } 100% { opacity: 1; } } @keyframes x2 { 0%, 44% { opacity: 0; } 50%, 94% { opacity: 1; } 100% { opacity: 0; } } @keyframes spin { to { transform: rotate(360deg); } } @keyframes slide { to { transform: translateX(-200px); } } @keyframes pull { 0%, 100% { transform: translateX(0); } 30%, 60% { transform: translateX(34px); } } @keyframes ecg { from { stroke-dashoffset: 100; } 60%, 100% { stroke-dashoffset: 0; } } @keyframes sway { 0%, 100% { transform: rotate(-14deg); } 50% { transform: rotate(16deg); } } @keyframes drop { 0% { transform: translateY(-34px); opacity: 0; } 18%, 90% { transform: none; opacity: 1; } 100% { transform: none; opacity: 0; } } @keyframes alt { 0%, 24% { opacity: 1; } 30%, 94% { opacity: 0; } 100% { opacity: 1; } } @keyframes neu { 0%, 24% { opacity: 0; } 30%, 94% { opacity: 1; } 100% { opacity: 0; } } @keyframes fill { 0% { transform: scaleX(0); } 26%, 94% { transform: scaleX(1); opacity: 1; } 100% { transform: scaleX(1); opacity: 0; } } @media (prefers-reduced-motion: reduce) { * { animation: none !important; } .p, .ping { opacity: 0; } }</style>
+<text x="6" y="44" class="t">HERZSCHLAG</text>
+<text x="754" y="44" class="t e">99,98 %</text>
+<path d="M6 110 H120 l14 -10 l12 10 H190 l10 14 l18 -74 l20 96 l14 -36 H330 l14 -10 l12 10 H400 l10 14 l18 -74 l20 96 l14 -36 H540 l14 -10 l12 10 H610 l10 14 l18 -74 l20 96 l14 -36 H754" class="l"/>
+<path d="M6 110 H120 l14 -10 l12 10 H190 l10 14 l18 -74 l20 96 l14 -36 H330 l14 -10 l12 10 H400 l10 14 l18 -74 l20 96 l14 -36 H540 l14 -10 l12 10 H610 l10 14 l18 -74 l20 96 l14 -36 H754" pathLength="100" class="m" style="stroke:var(--p);stroke-width:3;stroke-dasharray:100;animation:ecg 7s linear infinite"/>
+<path d="M6 252 H754" class="l"/>
+<text x="26" y="210" class="t">Webseite</text>
+<text x="26" y="232" class="d">38 ms</text>
+<circle cx="10" cy="205" r="4.5" class="k" style="animation-delay:0s"/>
+<rect x="214" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.10s infinite;opacity:.8"/>
+<rect x="230" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.95s infinite;opacity:.8"/>
+<rect x="246" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.80s infinite;opacity:.8"/>
+<rect x="262" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.65s infinite;opacity:.8"/>
+<rect x="278" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.50s infinite;opacity:.8"/>
+<rect x="294" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.35s infinite;opacity:.8"/>
+<rect x="310" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.20s infinite;opacity:.8"/>
+<rect x="326" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.05s infinite;opacity:.8"/>
+<rect x="342" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.90s infinite;opacity:.8"/>
+<rect x="358" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.75s infinite;opacity:.8"/>
+<rect x="374" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.60s infinite;opacity:.8"/>
+<rect x="390" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.45s infinite;opacity:.8"/>
+<rect x="406" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.30s infinite;opacity:.8"/>
+<rect x="422" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.15s infinite;opacity:.8"/>
+<rect x="438" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.00s infinite;opacity:.8"/>
+<rect x="454" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.85s infinite;opacity:.8"/>
+<rect x="470" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.70s infinite;opacity:.8"/>
+<rect x="486" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.55s infinite;opacity:.8"/>
+<rect x="502" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.40s infinite;opacity:.8"/>
+<rect x="518" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.25s infinite;opacity:.8"/>
+<rect x="534" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.10s infinite;opacity:.8"/>
+<rect x="550" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.95s infinite;opacity:.8"/>
+<rect x="566" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.80s infinite;opacity:.8"/>
+<rect x="582" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.65s infinite;opacity:.8"/>
+<rect x="598" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.50s infinite;opacity:.8"/>
+<rect x="614" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.35s infinite;opacity:.8"/>
+<rect x="630" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.20s infinite;opacity:.8"/>
+<rect x="646" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.05s infinite;opacity:.8"/>
+<rect x="662" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -0.90s infinite;opacity:.8"/>
+<rect x="678" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -0.75s infinite;opacity:.8"/>
+<rect x="694" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -0.60s infinite;opacity:.8"/>
+<rect x="710" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -0.45s infinite;opacity:.8"/>
+<rect x="726" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -0.30s infinite;opacity:.8"/>
+<rect x="742" y="192" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -0.15s infinite;opacity:.8"/>
+<path d="M6 336 H754" class="l"/>
+<text x="26" y="294" class="t">Mailserver</text>
+<text x="26" y="316" class="d">12 ms</text>
+<circle cx="10" cy="289" r="4.5" class="k" style="animation-delay:-1s"/>
+<rect x="214" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.50s infinite;opacity:.8"/>
+<rect x="230" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.35s infinite;opacity:.8"/>
+<rect x="246" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.20s infinite;opacity:.8"/>
+<rect x="262" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.05s infinite;opacity:.8"/>
+<rect x="278" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.90s infinite;opacity:.8"/>
+<rect x="294" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.75s infinite;opacity:.8"/>
+<rect x="310" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.60s infinite;opacity:.8"/>
+<rect x="326" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.45s infinite;opacity:.8"/>
+<rect x="342" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.30s infinite;opacity:.8"/>
+<rect x="358" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.15s infinite;opacity:.8"/>
+<rect x="374" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.00s infinite;opacity:.8"/>
+<rect x="390" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.85s infinite;opacity:.8"/>
+<rect x="406" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.70s infinite;opacity:.8"/>
+<rect x="422" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.55s infinite;opacity:.8"/>
+<rect x="438" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.40s infinite;opacity:.8"/>
+<rect x="454" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.25s infinite;opacity:.8"/>
+<rect x="470" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.10s infinite;opacity:.8"/>
+<rect x="486" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.95s infinite;opacity:.8"/>
+<rect x="502" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.80s infinite;opacity:.8"/>
+<rect x="518" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.65s infinite;opacity:.8"/>
+<rect x="534" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.50s infinite;opacity:.8"/>
+<rect x="550" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.35s infinite;opacity:.8"/>
+<rect x="566" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.20s infinite;opacity:.8"/>
+<rect x="582" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.05s infinite;opacity:.8"/>
+<rect x="598" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.90s infinite;opacity:.8"/>
+<rect x="614" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.75s infinite;opacity:.8"/>
+<rect x="630" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.60s infinite;opacity:.8"/>
+<rect x="646" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.45s infinite;opacity:.8"/>
+<rect x="662" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.30s infinite;opacity:.8"/>
+<rect x="678" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.15s infinite;opacity:.8"/>
+<rect x="694" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.00s infinite;opacity:.8"/>
+<rect x="710" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -0.85s infinite;opacity:.8"/>
+<rect x="726" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -0.70s infinite;opacity:.8"/>
+<rect x="742" y="276" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -0.55s infinite;opacity:.8"/>
+<path d="M6 420 H754" class="l"/>
+<text x="26" y="378" class="t">Cloud</text>
+<text x="26" y="400" class="wt">Ausfall 4 Min.</text>
+<circle cx="10" cy="373" r="4.5" class="wf"/>
+<rect x="214" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.90s infinite;opacity:.8"/>
+<rect x="230" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.75s infinite;opacity:.8"/>
+<rect x="246" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.60s infinite;opacity:.8"/>
+<rect x="262" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.45s infinite;opacity:.8"/>
+<rect x="278" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.30s infinite;opacity:.8"/>
+<rect x="294" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.15s infinite;opacity:.8"/>
+<rect x="310" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.00s infinite;opacity:.8"/>
+<rect x="326" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.85s infinite;opacity:.8"/>
+<rect x="342" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.70s infinite;opacity:.8"/>
+<rect x="358" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.55s infinite;opacity:.8"/>
+<rect x="374" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.40s infinite;opacity:.8"/>
+<rect x="390" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.25s infinite;opacity:.8"/>
+<rect x="406" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.10s infinite;opacity:.8"/>
+<rect x="422" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.95s infinite;opacity:.8"/>
+<rect x="438" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.80s infinite;opacity:.8"/>
+<rect x="454" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.65s infinite;opacity:.8"/>
+<rect x="470" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.50s infinite;opacity:.8"/>
+<rect x="486" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.35s infinite;opacity:.8"/>
+<rect x="502" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.20s infinite;opacity:.8"/>
+<rect x="518" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.05s infinite;opacity:.8"/>
+<rect x="534" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.90s infinite;opacity:.8"/>
+<rect x="550" y="376" width="9" height="28" rx="2" class="wf"/>
+<rect x="566" y="376" width="9" height="28" rx="2" class="wf"/>
+<rect x="582" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.45s infinite;opacity:.8"/>
+<rect x="598" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.30s infinite;opacity:.8"/>
+<rect x="614" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.15s infinite;opacity:.8"/>
+<rect x="630" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.00s infinite;opacity:.8"/>
+<rect x="646" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.85s infinite;opacity:.8"/>
+<rect x="662" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.70s infinite;opacity:.8"/>
+<rect x="678" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.55s infinite;opacity:.8"/>
+<rect x="694" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.40s infinite;opacity:.8"/>
+<rect x="710" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.25s infinite;opacity:.8"/>
+<rect x="726" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.10s infinite;opacity:.8"/>
+<rect x="742" y="360" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -0.95s infinite;opacity:.8"/>
+<path d="M6 504 H754" class="l"/>
+<text x="26" y="462" class="t">VPN</text>
+<text x="26" y="484" class="d">21 ms</text>
+<circle cx="10" cy="457" r="4.5" class="k" style="animation-delay:-3s"/>
+<rect x="214" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -6.30s infinite;opacity:.8"/>
+<rect x="230" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -6.15s infinite;opacity:.8"/>
+<rect x="246" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -6.00s infinite;opacity:.8"/>
+<rect x="262" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.85s infinite;opacity:.8"/>
+<rect x="278" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.70s infinite;opacity:.8"/>
+<rect x="294" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.55s infinite;opacity:.8"/>
+<rect x="310" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.40s infinite;opacity:.8"/>
+<rect x="326" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.25s infinite;opacity:.8"/>
+<rect x="342" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.10s infinite;opacity:.8"/>
+<rect x="358" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.95s infinite;opacity:.8"/>
+<rect x="374" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.80s infinite;opacity:.8"/>
+<rect x="390" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.65s infinite;opacity:.8"/>
+<rect x="406" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.50s infinite;opacity:.8"/>
+<rect x="422" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.35s infinite;opacity:.8"/>
+<rect x="438" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.20s infinite;opacity:.8"/>
+<rect x="454" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.05s infinite;opacity:.8"/>
+<rect x="470" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.90s infinite;opacity:.8"/>
+<rect x="486" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.75s infinite;opacity:.8"/>
+<rect x="502" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.60s infinite;opacity:.8"/>
+<rect x="518" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.45s infinite;opacity:.8"/>
+<rect x="534" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.30s infinite;opacity:.8"/>
+<rect x="550" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.15s infinite;opacity:.8"/>
+<rect x="566" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.00s infinite;opacity:.8"/>
+<rect x="582" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.85s infinite;opacity:.8"/>
+<rect x="598" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.70s infinite;opacity:.8"/>
+<rect x="614" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.55s infinite;opacity:.8"/>
+<rect x="630" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.40s infinite;opacity:.8"/>
+<rect x="646" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.25s infinite;opacity:.8"/>
+<rect x="662" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.10s infinite;opacity:.8"/>
+<rect x="678" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.95s infinite;opacity:.8"/>
+<rect x="694" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.80s infinite;opacity:.8"/>
+<rect x="710" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.65s infinite;opacity:.8"/>
+<rect x="726" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.50s infinite;opacity:.8"/>
+<rect x="742" y="444" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.35s infinite;opacity:.8"/>
+<path d="M6 588 H754" class="l"/>
+<text x="26" y="546" class="t">Datenbank</text>
+<text x="26" y="568" class="d">3 ms</text>
+<circle cx="10" cy="541" r="4.5" class="k" style="animation-delay:-4s"/>
+<rect x="214" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -6.70s infinite;opacity:.8"/>
+<rect x="230" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -6.55s infinite;opacity:.8"/>
+<rect x="246" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -6.40s infinite;opacity:.8"/>
+<rect x="262" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -6.25s infinite;opacity:.8"/>
+<rect x="278" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -6.10s infinite;opacity:.8"/>
+<rect x="294" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.95s infinite;opacity:.8"/>
+<rect x="310" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.80s infinite;opacity:.8"/>
+<rect x="326" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.65s infinite;opacity:.8"/>
+<rect x="342" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.50s infinite;opacity:.8"/>
+<rect x="358" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.35s infinite;opacity:.8"/>
+<rect x="374" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.20s infinite;opacity:.8"/>
+<rect x="390" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -5.05s infinite;opacity:.8"/>
+<rect x="406" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.90s infinite;opacity:.8"/>
+<rect x="422" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.75s infinite;opacity:.8"/>
+<rect x="438" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.60s infinite;opacity:.8"/>
+<rect x="454" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.45s infinite;opacity:.8"/>
+<rect x="470" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.30s infinite;opacity:.8"/>
+<rect x="486" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.15s infinite;opacity:.8"/>
+<rect x="502" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -4.00s infinite;opacity:.8"/>
+<rect x="518" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.85s infinite;opacity:.8"/>
+<rect x="534" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.70s infinite;opacity:.8"/>
+<rect x="550" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.55s infinite;opacity:.8"/>
+<rect x="566" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.40s infinite;opacity:.8"/>
+<rect x="582" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.25s infinite;opacity:.8"/>
+<rect x="598" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -3.10s infinite;opacity:.8"/>
+<rect x="614" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.95s infinite;opacity:.8"/>
+<rect x="630" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.80s infinite;opacity:.8"/>
+<rect x="646" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.65s infinite;opacity:.8"/>
+<rect x="662" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.50s infinite;opacity:.8"/>
+<rect x="678" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.35s infinite;opacity:.8"/>
+<rect x="694" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.20s infinite;opacity:.8"/>
+<rect x="710" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -2.05s infinite;opacity:.8"/>
+<rect x="726" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.90s infinite;opacity:.8"/>
+<rect x="742" y="528" width="9" height="44" rx="2" class="h" style="animation:blink 5.1s ease-in-out -1.75s infinite;opacity:.8"/>
+</svg>

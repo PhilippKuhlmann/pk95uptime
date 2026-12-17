@@ -1,6 +1,6 @@
 # PK95 UI-Kit (vendored)
 
-Copied from PK95 Core **v1.39.0**, `ui-kit/` (demo mode: the PK95:DEMO blocks of `login.html` and `layout.html`):
+Copied from PK95 Core **v1.42.1**, `ui-kit/` (the animated drawing on the login page):
 
 | Here | From Core |
 |---|---|
@@ -9,7 +9,8 @@ Copied from PK95 Core **v1.39.0**, `ui-kit/` (demo mode: the PK95:DEMO blocks of
 | `icons.json` | `ui-kit/dist/icons.json` (Heroicons outline, `name → path`) |
 | `../../public/ui/theme.js` | `ui-kit/dist/theme.js` (light/dark before the page draws) |
 | `../../public/ui/logos/uptime.svg` | `ui-kit/dist/logos/uptime.svg` |
-| `../../public/ui/` (all of it) | `ui-kit/dist/` complete (`pk95.css`, `pk95.js`, `icons.svg`, fonts, logos), copied as is |
+| `../../public/ui/` (all of it) | `ui-kit/dist/` complete (`pk95.css`, `pk95.js`, `icons.svg`, fonts, logos), copied as is. Of `plans/` only the two drawings of this app |
+| `../../public/ui/plans/uptime.svg`, `uptime-dark.svg` | `ui-kit/dist/plans/`: the drawing next to the login card, two `<img>` in `../admin/Login.tsx` as in `templates/login.html` |
 | `DemoBanner` in `../kit/Layout.tsx`, `data-demo-login` in `../admin/Login.tsx` | the PK95:DEMO blocks of `templates/layout.html` and `templates/login.html`: same text and classes |
 | `../lib/passkeys.ts`, `../admin/pages/Account.tsx`, passkey block in `../admin/Login.tsx` | `ui-kit/src/passkeys.js`, `templates/account.html`, `templates/login.html`: same paths, texts and 423 sequence, rebuilt in React |
 
