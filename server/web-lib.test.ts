@@ -102,3 +102,11 @@ describe('login page', () => {
     }
   });
 });
+
+describe('explainPasskeyError', () => {
+  test('a 403 with a reason shows it, without one the session has expired (UI kit v1.40.1)', async () => {
+    const { explainPasskeyError, PasskeyHttpError } = await import('../web/src/lib/passkeys.ts');
+    assert.equal(explainPasskeyError(new PasskeyHttpError(403, 'In der Demo nicht möglich.'), ''), 'In der Demo nicht möglich.');
+    for (const status of [401, 403]) assert.match(explainPasskeyError(new PasskeyHttpError(status, ''), ''), /^Die Sitzung ist abgelaufen/);
+  });
+});

@@ -134,10 +134,10 @@ export function LoginPage({ setupRequired, version, demo = false, onAuthenticate
         <ThemeToggle className="bar-btn text-gray-500 dark:text-gray-400 hover:bg-white/70 dark:hover:bg-gray-800" />
       </div>
 
-      <div className="relative grid min-h-screen items-center gap-10 overflow-hidden px-5 py-16 sm:px-10 lg:px-12 xl:gap-12 xl:px-16 bg-linear-to-b from-chathams-blue-50 to-chathams-blue-100 dark:from-gray-900 dark:to-cerulean-950">
+      <div className="relative grid min-h-screen items-center gap-10 overflow-hidden px-5 py-16 sm:px-10 lg:px-12 xl:gap-12 xl:px-16 bg-linear-to-b from-chathams-blue-50 to-chathams-blue-100 dark:from-gray-900 dark:to-cerulean-950 lg:grid-cols-[26rem_1fr]">
         <div className="netzplan-raster pointer-events-none absolute inset-0 opacity-60 text-chathams-blue-100 dark:text-cerulean-950" />
 
-        <main className="relative z-10 mx-auto w-full max-w-md rounded-lg border border-chathams-blue-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-800">
+        <main className="relative z-10 mx-auto w-full max-w-md rounded-lg border border-chathams-blue-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-800 lg:mx-0">
           <div className="flex items-center justify-between gap-4 border-b border-chathams-blue-100 px-6 py-3 font-mono text-[11px] uppercase tracking-[0.15em] text-gray-500 dark:border-gray-700 dark:text-gray-400">
             <span>{setupRequired ? 'Einrichtung' : 'Anmeldung'}</span>
             <span className="normal-case">{version}</span>
@@ -252,6 +252,10 @@ export function LoginPage({ setupRequired, version, demo = false, onAuthenticate
 
           <div className="border-t border-chathams-blue-100 px-6 py-4 text-sm leading-relaxed text-gray-500 dark:border-gray-700 dark:text-gray-400">{TAGLINE}</div>
         </main>
+
+        {/* What the app does, as a drawing from the UI kit. The theme shows one of the two, from 1024 px on. */}
+        <img loading="lazy" src="/ui/plans/uptime.svg" alt="" width={760} height={596} className="pointer-events-none relative hidden h-auto max-h-[82vh] w-full lg:block lg:dark:hidden" />
+        <img loading="lazy" src="/ui/plans/uptime-dark.svg" alt="" width={760} height={596} className="pointer-events-none relative hidden h-auto max-h-[82vh] w-full lg:dark:block" />
       </div>
     </div>
   );

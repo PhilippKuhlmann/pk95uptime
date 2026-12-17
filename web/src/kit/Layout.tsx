@@ -199,7 +199,7 @@ export function DemoBanner() {
     >
       <Icon name="info" className="h-4 w-4 shrink-0" />
       <span>
-        <strong>Demo</strong>: Alle Daten sind Beispieldaten, nichts davon ist echt. Änderungen werden regelmäßig zurückgesetzt.
+        <strong>Demo</strong>: Alle Daten sind Beispieldaten, nichts davon ist echt. Du kannst alles ansehen, Speichern und Ändern ist gesperrt.
       </span>
     </div>
   );
