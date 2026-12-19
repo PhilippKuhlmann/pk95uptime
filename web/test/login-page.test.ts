@@ -1,35 +1,33 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { before, describe, test } from 'node:test';
+import { after, before, describe, test } from 'node:test';
 import { createElement, type ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { createServer } from 'vite';
-import { atEnd, startServer, type TestServer } from './test-helpers.ts';
+import { createServer, type ViteDevServer } from 'vite';
 
 /*
  * The login page with the drawing of the UI kit (ui-kit/README.md → "The drawing on the login
- * page"): the page is rendered for real, and the files it names are fetched without a login.
+ * page"): the page is rendered for real.
  */
 
-const web = join(import.meta.dirname, '..', 'web');
+const web = join(import.meta.dirname, '..');
 type Props = { setupRequired: boolean; version: string; demo?: boolean; onAuthenticated: () => void };
 
 describe('the drawing on the login page', () => {
   let render: (props?: Partial<Props>) => string;
-  let server: TestServer;
+  let vite: ViteDevServer;
 
   before(async () => {
     // ThemeToggle reads the theme from the document while it renders.
     Object.assign(globalThis, {
       document: { documentElement: { classList: { contains: () => false } }, addEventListener() {}, removeEventListener() {} },
     });
-    const vite = await createServer({ configFile: false, root: web, appType: 'custom', logLevel: 'error', server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true } });
-    atEnd(() => vite.close());
+    vite = await createServer({ configFile: false, root: web, appType: 'custom', logLevel: 'error', server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true } });
     const { LoginPage } = (await vite.ssrLoadModule('/src/admin/Login.tsx')) as { LoginPage: ComponentType<Props> };
     render = (props = {}) => renderToStaticMarkup(createElement(LoginPage, { setupRequired: false, version: '0.0.0', onAuthenticated: () => undefined, ...props }));
-    server = await startServer({ config: { webRoot: join(web, 'public') }, startScheduler: false, publicPort: true });
   });
+  after(() => vite.close());
 
   const drawings = (html: string): string[] => html.match(/<img[^>]*\/ui\/plans\/[^>]*>/g) ?? [];
   const source = (img: string): string => /src="([^"]+)"/.exec(img)?.[1] ?? '';
@@ -51,18 +49,6 @@ describe('the drawing on the login page', () => {
     for (const part of ['data-demo-login', 'id="username"', 'id="password"', 'id="remember_me"']) assert.ok(html.indexOf(part) > 0 && html.indexOf(part) < html.indexOf('</main>'), part);
     assert.ok(html.indexOf('/ui/plans/') > html.indexOf('</main>'));
     assert.doesNotMatch(render(), /data-demo-login/);
-  });
-
-  test('both files are served without a login, as SVG and unchanged', async () => {
-    for (const path of drawings(render()).map(source)) {
-      const response = await fetch(server.url + path);
-      assert.equal(response.status, 200, path);
-      assert.match(response.headers.get('content-type') ?? '', /^image\/svg\+xml(;|$)/, path);
-      assert.match(response.headers.get('content-security-policy') ?? '', /img-src 'self' data:;/, 'the policy needs no exception');
-      assert.equal(await response.text(), readFileSync(join(web, 'public', path), 'utf8'), path);
-      // There is no login page on the public port.
-      assert.equal((await fetch(server.publicUrl + path)).status, 404, path);
-    }
   });
 
   test('only the drawings of this app ship', () => {

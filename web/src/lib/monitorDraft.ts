@@ -1,4 +1,4 @@
-// What the monitor form edits, as plain data: no DOM and no React, so server/web-groups.test.ts can
+// What the monitor form edits, as plain data: no DOM and no React, so web/test/groups.test.ts can
 // run it directly.
 
 import type { DnsRecordType, MonitorDetail, MonitorSummary, MonitorType } from '../../../shared/api.ts';

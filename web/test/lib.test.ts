@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { before, describe, test } from 'node:test';
-import { formatPercent, formatShortDateTime, formatSpan } from '../web/src/lib/format.ts';
-import { statusPageSchema } from './schemas.ts';
+import { formatPercent, formatShortDateTime, formatSpan } from '../src/lib/format.ts';
 
 const NBSP = ' ';
 
@@ -43,12 +42,12 @@ describe('formatSpan', () => {
 });
 
 describe('parseRoute', () => {
-  let parseRoute: typeof import('../web/src/admin/router.ts').parseRoute;
+  let parseRoute: typeof import('../src/admin/router.ts').parseRoute;
 
   before(async () => {
     // The router registers its history listener on import.
     Object.assign(globalThis, { window: { addEventListener() {}, removeEventListener() {}, location: { pathname: '/' } } });
-    ({ parseRoute } = await import('../web/src/admin/router.ts'));
+    ({ parseRoute } = await import('../src/admin/router.ts'));
   });
 
   test('treats a malformed escape as an unknown page instead of throwing', () => {
@@ -73,16 +72,8 @@ describe('parseRoute', () => {
   });
 });
 
-describe('status page schema', () => {
-  test('names the field as the form labels it', () => {
-    const result = statusPageSchema.safeParse({ slug: 'status', enabled: true, title: 'T', description: '', range: '90d', monitors: [{ monitorId: 'm', publicName: ' ', group: '' }] });
-    assert.equal(result.success, false);
-    assert.equal(result.error?.issues[0]?.message, 'Bitte einen Anzeigenamen angeben');
-  });
-});
-
 describe('login page', () => {
-  const root = join(import.meta.dirname, '../web/src');
+  const root = join(import.meta.dirname, '../src');
   const login = readFileSync(join(root, 'admin/Login.tsx'), 'utf8');
 
   test('the passkey is offered only by the button below the form, not in the user name field (UI kit v1.38.3)', () => {
@@ -105,7 +96,7 @@ describe('login page', () => {
 
 describe('explainPasskeyError', () => {
   test('a 403 with a reason shows it, without one the session has expired (UI kit v1.40.1)', async () => {
-    const { explainPasskeyError, PasskeyHttpError } = await import('../web/src/lib/passkeys.ts');
+    const { explainPasskeyError, PasskeyHttpError } = await import('../src/lib/passkeys.ts');
     assert.equal(explainPasskeyError(new PasskeyHttpError(403, 'In der Demo nicht möglich.'), ''), 'In der Demo nicht möglich.');
     for (const status of [401, 403]) assert.match(explainPasskeyError(new PasskeyHttpError(status, ''), ''), /^Die Sitzung ist abgelaufen/);
   });

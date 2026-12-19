@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import type { MonitorDetail, MonitorStatus, MonitorSummary } from '../shared/api.ts';
+import type { MonitorDetail, MonitorStatus, MonitorSummary } from '../../shared/api.ts';
 import {
   buildSections,
   collapsedAfterRename,
@@ -17,8 +17,8 @@ import {
   sameGroupName,
   sectionAlerts,
   sortMonitors,
-} from '../web/src/lib/groups.ts';
-import { draftFrom, liveMonitor } from '../web/src/lib/monitorDraft.ts';
+} from '../src/lib/groups.ts';
+import { draftFrom, liveMonitor } from '../src/lib/monitorDraft.ts';
 
 function monitor(name: string, group = '', status: MonitorStatus = 'up'): MonitorSummary {
   return {

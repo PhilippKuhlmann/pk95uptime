@@ -1,5 +1,5 @@
-// Shared API contract between server/ and web/. Types only: no runtime code,
-// so both sides can import it with `import type`.
+// The API contract between the server (internal/model) and web/. Types only: no runtime code,
+// so it is imported with `import type`.
 
 export type MonitorType = 'http' | 'tcp' | 'ping' | 'dns' | 'push' | 'certificate';
 
