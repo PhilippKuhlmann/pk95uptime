@@ -1,5 +1,6 @@
 node_modules/
-dist/
+dist/*
+!dist/.gitkeep
 data/
 .env
 *.log
@@ -7,3 +8,4 @@ data/
 *.db-wal
 *.db-shm
 .DS_Store
+/pk95uptime
