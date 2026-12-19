@@ -104,7 +104,11 @@ func (n *Notifier) send(channel channels.Stored, message Message) (err error) {
 	if n.options.Offline != "" {
 		return &DeliveryError{n.options.Offline, true}
 	}
-	n.loop.Await(func() { err = n.options.Deps.send(channel.Config, message) })
+	n.loop.Await(func() {
+		if crash := loop.Protect(func() { err = n.options.Deps.send(channel.Config, message) }); crash != nil {
+			err = crash
+		}
+	})
 	return err
 }
 

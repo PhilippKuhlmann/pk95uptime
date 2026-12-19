@@ -4,7 +4,11 @@
 // which lets others in meanwhile; everything read before has to be checked again afterwards.
 package loop
 
-import "sync"
+import (
+	"fmt"
+	"runtime/debug"
+	"sync"
+)
 
 type Loop struct{ mu sync.Mutex }
 
@@ -25,4 +29,16 @@ func (l *Loop) Await(fn func()) {
 	l.mu.Unlock()
 	defer l.mu.Lock()
 	fn()
+}
+
+// Protect turns a panic in fn into an error. For work on data from outside that runs in a goroutine of
+// its own, where a panic would end the whole program.
+func Protect(fn func()) (err error) {
+	defer func() {
+		if problem := recover(); problem != nil {
+			err = fmt.Errorf("panic: %v\n%s", problem, debug.Stack())
+		}
+	}()
+	fn()
+	return nil
 }

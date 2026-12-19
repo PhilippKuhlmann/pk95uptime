@@ -15,6 +15,7 @@ import (
 
 	"pk95uptime/internal/format"
 	"pk95uptime/internal/js"
+	"pk95uptime/internal/loop"
 	"pk95uptime/internal/model"
 )
 
@@ -128,10 +129,14 @@ func withDeadline(ctx context.Context, timeout time.Duration, check func(context
 	defer cancel()
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
-	done := make(chan model.CheckResult, 1)
-	go func() { done <- check(inner) }()
+	var result model.CheckResult
+	done := make(chan error, 1)
+	go func() { done <- loop.Protect(func() { result = check(inner) }) }()
 	select {
-	case result := <-done:
+	case crash := <-done:
+		if crash != nil {
+			panic(crash) // for the caller, who can handle it
+		}
 		return result
 	case <-timer.C:
 		return failure("Zeitüberschreitung nach "+format.Seconds(timeout.Milliseconds()), nil, nil)

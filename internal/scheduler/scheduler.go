@@ -24,6 +24,9 @@ const (
 	maxConcurrentChecks = 20
 	shutdownGrace       = 5 * time.Second
 	retryAfterError     = time.Minute
+	// How long a new or edited monitor waits for its check. The answer to the request, which still says
+	// "pending", has to reach the browser before the result does on the live stream, or it wins there.
+	changeDelay = 50 * time.Millisecond
 )
 
 type entry struct {
@@ -141,7 +144,7 @@ func (s *Scheduler) planningFailed(e *entry, err error) {
 	s.arm(e, retryAfterError)
 }
 
-// MonitorChanged is called after a monitor was created, edited or resumed. It takes effect at once.
+// MonitorChanged is called after a monitor was created, edited or resumed. The check follows almost at once.
 func (s *Scheduler) MonitorChanged(id string) error {
 	if !s.started {
 		return nil
@@ -166,7 +169,7 @@ func (s *Scheduler) MonitorChanged(id string) error {
 	case row.Type == "push":
 		return s.armPush(e, row)
 	default:
-		s.arm(e, 0)
+		s.arm(e, changeDelay)
 	}
 	return nil
 }
@@ -402,7 +405,12 @@ func (s *Scheduler) execute(ctx context.Context, e *entry, generation int) error
 		return err
 	}
 	var result model.CheckResult
-	s.loop.Await(func() { result = s.options.Check(ctx, config, time.Duration(row.TimeoutSeconds)*time.Second) })
+	s.loop.Await(func() {
+		err = loop.Protect(func() { result = s.options.Check(ctx, config, time.Duration(row.TimeoutSeconds)*time.Second) })
+	})
+	if err != nil {
+		return err
+	}
 	// Edited, paused or deleted while the check ran: the answer is about the past.
 	if generation != e.generation {
 		return nil
@@ -434,7 +442,7 @@ func (s *Scheduler) settle(e *entry, generation int) {
 	case row.Type == "push":
 		err = s.armPush(e, row)
 	case generation != e.generation:
-		s.arm(e, 0)
+		s.arm(e, changeDelay)
 	case delay > 0:
 		s.arm(e, delay)
 	default:
