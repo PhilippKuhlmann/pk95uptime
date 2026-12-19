@@ -6,11 +6,11 @@ Der Vertrag zwischen Server und Oberfläche steht in `shared/api.ts`. Bei einem 
 
 ## Stack
 
-- Node 26, TypeScript läuft direkt per Type Stripping (`node server/index.ts`), also nur löschbare Syntax (keine `enum`, keine Parameter Properties). Importe mit `.ts`-Endung.
-- `node:sqlite` (keine nativen Abhängigkeiten), Hono mit `@hono/node-server`, Zod, Nodemailer.
+- Server in Go, ein einzelnes Programm ohne cgo, das die gebaute Oberfläche enthält (`embed`). Routen, Eingabeprüfung und SMTP sind eigener Code auf der Standardbibliothek.
+- `modernc.org/sqlite` für die Datenbank, `go-webauthn` für Passkeys.
 - Oberfläche: Vite, React, TypeScript, Tailwind 4 mit dem UI-Kit von PK95 Core.
-- Tests: `node --test`.
-- Layout: `server/`, `web/`, `shared/`, `docs/`. Eine `package.json` im Wurzelverzeichnis. Build landet in `dist/web`.
+- Tests: `go test`, für die Oberfläche `node --test`.
+- Layout: `main.go`, `internal/`, `web/`, `shared/`, `docs/`. Die `package.json` im Wurzelverzeichnis gehört zur Oberfläche und nennt die Version. Build landet in `dist/web`.
 
 ## Konfiguration (Umgebungsvariablen)
 
@@ -31,13 +31,13 @@ SQLite im WAL-Modus unter `DATA_DIR`, Datei mit Rechten 600. Migrationen über `
 
 ## Checks
 
-Jeder Checker ist `(config, timeoutMs) => Promise<CheckResult>` und wirft nie.
+Jeder Checker bekommt Konfiguration und Zeitlimit und liefert immer ein `CheckResult`, nie einen Fehler.
 
-- **http**: `node:http`/`node:https` statt `fetch`, damit das Zertifikat lesbar ist (`socket.getPeerCertificate()`). Kein Keep-Alive. Redirects manuell, höchstens 5. Body höchstens 2 MB lesen. Akzeptierte Codes aus `acceptedStatus`. Stichwortsuche nur bei GET. Ablauf ≤ `certWarnDays` ergibt `warn`. Ungültiges Zertifikat ergibt `down`, außer bei `ignoreTlsErrors`.
+- **http**: Kein Keep-Alive. Redirects manuell, höchstens 5. Body höchstens 2 MB lesen. Akzeptierte Codes aus `acceptedStatus`. Stichwortsuche nur bei GET. Ablauf ≤ `certWarnDays` ergibt `warn`. Ungültiges Zertifikat ergibt `down`, außer bei `ignoreTlsErrors`.
 - **tcp**: Verbindung aufbauen, Latenz messen, schließen.
-- **ping**: `execFile` ohne Shell, `-c 1`, Timeout passend zur Plattform (Linux: Sekunden, macOS: Millisekunden). Host per Regex prüfen, darf nicht mit `-` beginnen. Latenz aus `time=`.
-- **dns**: `dns.promises.Resolver`, optional eigener Resolver. Wert vergleichen, falls `expected` gesetzt.
-- **certificate**: TLS-Handshake mit SNI, `rejectUnauthorized: false`, Ablaufdatum lesen. Abgelaufen oder ungültig für den Host oder nicht vertrauenswürdig ergibt `down`, mit klarer Meldung. Ablauf ≤ `warnDays` ergibt `warn`.
+- **ping**: Aufruf ohne Shell, `-c 1`, Timeout passend zur Plattform (Linux: Sekunden, macOS: Millisekunden). Host per Regex prüfen, darf nicht mit `-` beginnen. Latenz aus `time=`.
+- **dns**: Anfrage direkt an den Resolver, optional ein eigener. Wert vergleichen, falls `expected` gesetzt.
+- **certificate**: TLS-Handshake mit SNI, der auch bei ungültigem Zertifikat weitergeht, Ablaufdatum lesen. Abgelaufen oder ungültig für den Host oder nicht vertrauenswürdig ergibt `down`, mit klarer Meldung. Ablauf ≤ `warnDays` ergibt `warn`.
 - **push**: Kein aktiver Check. `GET|POST /api/push/:token` mit optional `status=up|down`, `msg` (gekürzt auf 200 Zeichen), `ping`. Der Scheduler setzt `down`, wenn seit dem letzten Signal mehr als Intervall + `graceSeconds` vergangen ist. **Nach einem Serverstart** läuft die Frist erst ab Startzeitpunkt, sonst gäbe es nach jedem Neustart Fehlalarme. Token: 32 Zufallsbytes.
 
 Meldungen in `message` sind deutsch und konkret („Statuscode 503, erwartet 200-299“, „Zeitüberschreitung nach 10 s“). Eingaben, die in Meldungen landen, werden gekürzt.
@@ -66,7 +66,7 @@ Ein Alarm geht an alle aktivierten Kanäle des Monitors. Zustellung läuft async
 - **telegram**: `sendMessage`, `parse_mode: HTML`, Inhalte escapen.
 - **discord**: Webhook, nur `https://discord.com/api/webhooks/…` oder `discordapp.com`, `allowed_mentions: { parse: [] }`.
 - **slack**: Webhook, nur `https://hooks.slack.com/…`. Steuerzeichen `<>&` escapen.
-- **email**: Nodemailer. Zeilenumbrüche in Betreff und Headern entfernen. `secure: false` heißt `requireTLS: true`.
+- **email**: SMTP. Zeilenumbrüche in Betreff und Headern entfernen. `secure: false` heißt, dass STARTTLS Pflicht ist.
 
 Geheimnisse (`botToken`, `webhookUrl`, `password`) tauchen nie in GET-Antworten, Logs oder `lastError` auf. Fehlertexte vor dem Speichern bereinigen. Netzwerk- und Mailfehler stehen als kurzer deutscher Text in `lastError` („Telegram nicht erreichbar: Verbindung abgelehnt“), die rohe Meldung wird nicht übernommen.
 
@@ -103,18 +103,18 @@ Mit Sitzung:
 - `GET|POST /api/status-pages`, `GET|PUT|DELETE /api/status-pages/:id`. Höchstens 50 Seiten. Die Adresse (`slug`) besteht aus Kleinbuchstaben, Ziffern und einzelnen Bindestrichen, höchstens 60 Zeichen, und ist eindeutig ohne Rücksicht auf Groß- und Kleinschreibung.
 - `GET /api/events`: SSE
 
-Validierung mit Zod. Fehler als `ApiError` mit deutschen Texten, `fields` für Formularfehler. Unbekannte Felder verwerfen.
+Alle Eingaben werden geprüft. Fehler als `ApiError` mit deutschen Texten, `fields` für Formularfehler. Unbekannte Felder verwerfen.
 
 ## Öffentlicher Port
 
 Mit `PUBLIC_PORT` (z. B. 3002) öffnet der Server einen zweiten Listener auf `HOST`, der nur die öffentlichen Statusseiten ausliefert. Er ist für einen Proxy auf eigener Domain gedacht, etwa `https://status.example.org/status/<slug>`. `PORT` bleibt für Verwaltung, API, Push und PK95 Core zuständig und muss nicht öffentlich sein. Gleiche Ports sind ein Startfehler.
 
-- **Allow-Liste** (`server/public-port.ts`) vor der vollständigen App: Nur `GET` und `HEAD` auf diese Pfade erreichen die App. Alles andere beantwortet der Port mit `404 Nicht gefunden`, ohne die App zu berühren, auch mit gültiger Sitzung oder Core-Token. Eine später hinzugefügte Route bleibt so von selbst außen vor.
+- **Allow-Liste** (`PublicHandler` in `internal/httpapi`) vor der vollständigen App: Nur `GET` und `HEAD` auf diese Pfade erreichen die App. Alles andere beantwortet der Port mit `404 Nicht gefunden`, ohne die App zu berühren, auch mit gültiger Sitzung oder Core-Token. Eine später hinzugefügte Route bleibt so von selbst außen vor.
   - `/status`, `/status/<slug>` (Slug `[A-Za-z0-9-]{1,60}`, optional mit `/` am Ende): `index.html`
   - `/api/public/status`, `/api/public/status/<slug>`
   - `/favicon.svg`
   - Die Dateien unter `/assets/`, die der Einstieg und `src/public/PublicStatus.tsx` statisch importieren, laut `dist/web/.vite/manifest.json`, mit ihren CSS-Dateien. Den Admin-Chunk liefert der Port nicht aus. Fehlt das Manifest, liefert er keine Dateien und schreibt eine Warnung ins Log.
-- **Gesperrt** sind damit unter anderem `/`, die Admin-Routen der Oberfläche, `/api/health`, `/api/auth/*`, `/api/monitors*`, `/api/channels*`, `/api/status-pages*`, `/api/events`, `/api/push/*` und `/core/*`. Pfade, die erst nach dem Auflösen von `..` oder `%2e` woandershin führen, prüft die Liste nach dem Parsen der URL, also auf demselben Pfad, den Hono routet.
+- **Gesperrt** sind damit unter anderem `/`, die Admin-Routen der Oberfläche, `/api/health`, `/api/auth/*`, `/api/monitors*`, `/api/channels*`, `/api/status-pages*`, `/api/events`, `/api/push/*` und `/core/*`. Pfade, die erst nach dem Auflösen von `..` oder `%2e` woandershin führen, prüft die Liste nach dem Parsen der URL, also auf demselben Pfad, den die Routen sehen.
 - `TRUST_PROXY` und `PUBLIC_URL` braucht der öffentliche Port nicht. Er wertet keine Client-Adresse aus, setzt keine Cookies, nimmt keine mutierenden Anfragen an, und die Seite lädt alles über relative Pfade. Beide gelten weiter nur für `PORT`: `PUBLIC_URL` ist die Basis der Push-URLs und darf deshalb nicht auf die Statusdomain zeigen, denn dort antwortet `/api/push/*` mit 404.
 - Die Basis-URL der Statusseiten kennt Uptime nicht und braucht sie nicht. Wer die Links baut, etwa PK95 Core, nimmt seine eigene Domain und die `slug` der freigegebenen Seiten aus `GET /api/status-pages`.
 
@@ -168,15 +168,15 @@ Bei getrennter SSE-Verbindung ein Hinweis, dass die Anzeige veraltet sein kann, 
 
 ## Auslieferung
 
-`Dockerfile` (mehrstufig, Node 26 slim, `iputils-ping`, läuft als Nicht-root, `HEALTHCHECK` auf `/api/health` über `PORT`, `EXPOSE 3001 3002`), `docker-compose.yml` (App plus Caddy für automatisches HTTPS, benanntes Volume, `cap_add: NET_RAW`, nur Caddy veröffentlicht Ports), `Caddyfile` mit `{$DOMAIN}`, `.env.example`, `.dockerignore`.
+`Dockerfile` (mehrstufig, Debian slim mit `iputils-ping`, läuft als Nicht-root mit uid 1000 wie die Versionen bis 1.8, `HEALTHCHECK` mit `pk95uptime healthcheck` auf `/api/health` über `PORT`, `EXPOSE 3001 3002`), `docker-compose.yml` (App plus Caddy für automatisches HTTPS, benanntes Volume, `cap_add: NET_RAW`, nur Caddy veröffentlicht Ports), `Caddyfile` mit `{$DOMAIN}`, `.env.example`, `.dockerignore`.
 
-Ohne Docker, hinter einem vorhandenen Reverse Proxy: `deploy/deploy.sh` überträgt den aktuellen Commit per SSH, `deploy/remote-install.sh` baut auf dem Server, tauscht die Version und stellt bei fehlgeschlagener Gesundheitsprüfung die vorige wieder her. Dazu `deploy/pk95uptime.service` (gehärteter systemd-Dienst, Ping über ICMP-Datagramm-Sockets) und `deploy/pk95uptime.env.example`. Node liegt getrennt in `/opt/pk95uptime-node`. Findet das Skript eine Installation unter den Namen bis Version 1.3 (Dienst `uptime`, `/etc/uptime.env`, `/var/lib/uptime`), stellt es sie einmalig um: Einstellungen und Daten werden kopiert, der alte Dienst gestoppt und erst entfernt, wenn der neue antwortet, sonst wieder gestartet.
+Ohne Docker, hinter einem vorhandenen Reverse Proxy: `deploy/deploy.sh` baut den aktuellen Commit und überträgt das Programm per SSH, `deploy/remote-install.sh` tauscht auf dem Server die Version und stellt bei fehlgeschlagener Gesundheitsprüfung die vorige wieder her. Dazu `deploy/pk95uptime.service` (gehärteter systemd-Dienst, Ping über ICMP-Datagramm-Sockets) und `deploy/pk95uptime.env.example`. Das Node.js der Versionen bis 1.8 in `/opt/pk95uptime-node` bleibt, solange die vorige Version es braucht. Findet das Skript eine Installation unter den Namen bis Version 1.3 (Dienst `uptime`, `/etc/uptime.env`, `/var/lib/uptime`), stellt es sie einmalig um: Einstellungen und Daten werden kopiert, der alte Dienst gestoppt und erst entfernt, wenn der neue antwortet, sonst wieder gestartet.
 
 `README.md` auf Deutsch: Installation auf dem VPS Schritt für Schritt, DNS, Setup-Token aus dem Log, Update, Backup der Daten, Ping-Rechte, Hinweis auf eine externe Überwachung des Monitors selbst, da er seinen eigenen Ausfall nicht melden kann.
 
 ## Demo-Modus
 
-Nach `ui-kit/README.md` → „Demo mode“ in PK95 Core v1.39.0, `server/demo.ts`:
+Nach `ui-kit/README.md` → „Demo mode“ in PK95 Core v1.39.0, Paket `internal/demo`:
 
 - **Daten:** bei jedem Start eine frische SQLite in einem temporären Ordner (`pk95uptime-demo-*`), nie in `DATA_DIR`;
   beim Beenden gelöscht. Inhalt aus Core `app/Demo/Apps/UptimeDemo.php`: 13 Monitore, 24 h Heartbeats im echten
@@ -188,11 +188,11 @@ Nach `ui-kit/README.md` → „Demo mode“ in PK95 Core v1.39.0, `server/demo.t
 - **Nichts nach außen:** der Scheduler und „Testen“ laufen gegen einen erfundenen Checker (drucker-eg bleibt offline,
   wiki behält die Zertifikatswarnung, jedes andere Ziel ist online); der Notifier verschickt nichts und trägt „In der Demo
   werden keine Benachrichtigungen verschickt.“ als Fehler ein.
-- **Schreibgeschützt:** eine Middleware vor allen Routen (`server/app.ts`) lehnt jede Anfrage außer `GET`, `HEAD` und
+- **Schreibgeschützt:** eine Prüfung vor allen Routen (`internal/httpapi`) lehnt jede Anfrage außer `GET`, `HEAD` und
   `OPTIONS` mit `403 {"error": "In der Demo nicht möglich."}` ab, auch unter `/account`, `/login` und `/core`. Eine neue
   Route ist damit von selbst gesperrt. `/api/push/*` ist mit jeder Methode gesperrt, weil dort auch `GET` schreibt.
   Die Oberfläche zeigt die Antwort als Toast.
-- **Ausnahmen** stehen nur in `server/demo-lock.ts`, jede mit Begründung: `POST /api/auth/login`,
+- **Ausnahmen** stehen nur in `internal/demo/lock.go`, jede mit Begründung: `POST /api/auth/login`,
   `POST /api/auth/logout`, `POST /api/monitors/test` und `POST /api/monitors/:id/check-now`. „Jetzt prüfen“ liefert in
   der Demo ein erfundenes Ergebnis und speichert keinen Heartbeat. Das Anmelde-Limit bleibt an.
 - **Passkeys:** `GET /account/passkeys` liefert `[]`, die Options-Pfade antworten ebenfalls mit 403.

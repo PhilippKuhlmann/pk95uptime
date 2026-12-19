@@ -97,7 +97,7 @@ Lege einen Ordner an, zum Beispiel `pk95uptime`, mit diesen zwei Dateien.
 ```yaml
 services:
   pk95uptime:
-    image: ghcr.io/philippkuhlmann/pk95-uptime:1.8.0
+    image: ghcr.io/philippkuhlmann/pk95-uptime:1.9.0
     restart: unless-stopped
     environment:
       PUBLIC_URL: https://uptime.example.com   # Basis der Push-URLs, https setzt sichere Cookies
@@ -213,7 +213,7 @@ Weitere Wege und Themen in [docs/BETRIEB.md](docs/BETRIEB.md):
 Zum Ausprobieren ohne Einrichtung:
 
 ```bash
-docker run --rm -p 3001:3001 -e PK95_DEMO=1 ghcr.io/philippkuhlmann/pk95-uptime:1.8.0
+docker run --rm -p 3001:3001 -e PK95_DEMO=1 ghcr.io/philippkuhlmann/pk95-uptime:1.9.0
 ```
 
 Dann <http://localhost:3001> öffnen und mit Benutzer `demo` und Passwort `pk95-demo-2026` anmelden; die Login-Seite zeigt
@@ -248,14 +248,15 @@ Statusseiten, eine davon öffentlich unter `/status/muster-gmbh`. Der Verlauf l�
 
 ## Entwicklung
 
-Voraussetzung ist Node 26.
+Der Server ist in Go geschrieben, die Oberfläche in React. Voraussetzung sind Go ab 1.26 und Node.js 26; das fertige
+Programm enthält die Oberfläche und braucht kein Node.js.
 
 ```sh
 npm install
-DATA_DIR=./data npm run dev   # Server auf Port 3001, Setup-Token im Log
+DATA_DIR=./data go run .      # Server auf Port 3001, Setup-Token im Log
 npm run dev:web               # Oberfläche auf Port 5173
-npm test
-npm run typecheck
+go test ./...
+npm test && npm run typecheck # Oberfläche
 ```
 
 Mehr zu Build, Releases und Tests in [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md), die Spezifikation in

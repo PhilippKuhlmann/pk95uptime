@@ -14,5 +14,5 @@
     "skipLibCheck": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["server", "web", "shared"]
+  "include": ["web", "shared"]
 }

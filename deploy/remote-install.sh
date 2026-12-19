@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
-# Runs on the server as root, started by deploy.sh from the unpacked commit in /opt/pk95uptime.new.
-# Node gets its own directory, so that other applications on the server keep their version.
+# Runs on the server as root, started by deploy.sh from the program it sent to /opt/pk95uptime.new.
 set -euo pipefail
 
 commit=$1
 dry_run=$2
 url=${3:-}
 
-node_version=v26.8.2
 service=pk95uptime
 app=/opt/pk95uptime
 staging=/opt/pk95uptime.new
 previous=/opt/pk95uptime.prev
+# The Node.js of versions up to 1.8. It stays as long as the previous version needs it.
 node_dir=/opt/pk95uptime-node
 unit=/etc/systemd/system/pk95uptime.service
 env_file=/etc/pk95uptime.env
@@ -28,12 +27,8 @@ old_env_file=/etc/uptime.env
 old_data_dir=/var/lib/uptime
 legacy=0
 if [[ -f $old_unit && ! -f $unit ]]; then legacy=1; fi
-had_node_dir=0
-if [[ -e $node_dir ]]; then had_node_dir=1; fi
 
-for tool in curl tar xz sha256sum; do
-  command -v "$tool" >/dev/null || { echo "$tool fehlt auf dem Server." >&2; exit 1; }
-done
+command -v curl >/dev/null || { echo "curl fehlt auf dem Server." >&2; exit 1; }
 command -v ping >/dev/null || echo "Hinweis: ping fehlt, Ping-Monitore schlagen fehl (Paket iputils-ping)."
 
 if [[ ! -f $env_file && ! ( $legacy == 1 && -f $old_env_file ) && -z $url && $dry_run != 1 ]]; then
@@ -42,54 +37,20 @@ if [[ ! -f $env_file && ! ( $legacy == 1 && -f $old_env_file ) && -z $url && $dr
   exit 2
 fi
 
-node_is_current() {
-  [[ -x $node_dir/bin/node && $($node_dir/bin/node --version) == "$node_version" ]]
-}
-
-install_node() {
-  node_is_current && return
-  local arch
-  case $(uname -m) in
-    x86_64) arch=x64 ;;
-    aarch64) arch=arm64 ;;
-    *) echo "Architektur $(uname -m) wird nicht unterstützt." >&2; exit 1 ;;
-  esac
-  local tmp file=node-$node_version-linux-$arch.tar.xz
-  tmp=$(mktemp -d)
-  echo "Installiere Node $node_version ..."
-  curl -fsSL -o "$tmp/$file" "https://nodejs.org/dist/$node_version/$file"
-  curl -fsSL -o "$tmp/SHASUMS256.txt" "https://nodejs.org/dist/$node_version/SHASUMS256.txt"
-  (cd "$tmp" && grep " $file\$" SHASUMS256.txt | sha256sum -c --quiet -)
-  mkdir -p "$tmp/node"
-  tar -xJf "$tmp/$file" -C "$tmp/node" --strip-components=1
-  rm -rf "$node_dir"
-  mv "$tmp/node" "$node_dir"
-  rm -rf "$tmp"
-}
-
-if [[ $legacy == 1 && ! -e $node_dir && -d $old_node_dir ]]; then
-  # A dry run builds with the old Node; the real run copies it, the old service keeps its own.
-  if [[ $dry_run == 1 ]]; then node_dir=$old_node_dir; else cp -a "$old_node_dir" "$node_dir"; fi
-fi
-
-# A dry run changes nothing on the server, so it cannot install Node either.
-if [[ $dry_run == 1 ]] && ! node_is_current; then
+# The program must run here before anything is replaced: "healthcheck" fails without a server, but
+# only a program for another system fails to start at all (126 and 127).
+cd "$staging"
+started=0
+PORT=1 ./pk95uptime healthcheck >/dev/null 2>&1 || started=$?
+if [[ $started -ge 126 ]]; then
+  cd /
   rm -rf "$staging"
-  echo "Probelauf nicht möglich: Node $node_version ist noch nicht installiert." >&2
+  echo "Das Programm startet auf diesem Server nicht." >&2
   exit 1
 fi
-install_node
-export PATH=$node_dir/bin:$PATH
-
-echo "Baue $commit ..."
-cd "$staging"
-npm ci --no-audit --no-fund --loglevel=error
-npm run build --silent
-npm prune --omit=dev --no-audit --no-fund --loglevel=error
-echo "$commit" > .deployed
 
 if [[ $dry_run == 1 ]]; then
-  echo "Probelauf: Build erfolgreich."
+  echo "Probelauf: Das Programm ist gebaut und startet auf dem Server."
   if [[ $legacy == 1 ]]; then
     echo "Der Dienst $old_service würde auf $service umgestellt: Einstellungen nach $env_file, Daten nach $data_dir."
   fi
@@ -166,6 +127,7 @@ if healthy; then
     if [[ $(getent passwd "$old_service" | cut -d: -f6) == "$old_data_dir" ]]; then userdel "$old_service" || true; fi
     echo "Umgestellt: Dienst $service, Einstellungen $env_file, Daten $data_dir."
   fi
+  if [[ ! -e $previous/package.json ]]; then rm -rf "$node_dir"; fi
   echo "Version $commit läuft."
   exit 0
 fi
@@ -178,7 +140,6 @@ if [[ $legacy == 1 ]]; then
   systemctl disable "$service" --quiet || true
   rm -f "$unit"
   rm -rf "$app"
-  if [[ $had_node_dir == 0 ]]; then rm -rf "$node_dir"; fi
   if [[ $copied_data == 1 ]]; then rm -rf "$data_dir"; fi
   if [[ $copied_env == 1 ]]; then rm -f "$env_file"; fi
   systemctl daemon-reload

@@ -50,11 +50,12 @@ Hier heißt der Dienst `app` und das Volume `uptime_data`. Setze diese Namen in 
 ## Ohne Docker, als systemd-Dienst
 
 Für einen Server, auf dem schon ein Reverse Proxy läuft, zum Beispiel Caddy oder ein Proxy-Panel, und auf dem deshalb
-Port 80 und 443 belegt sind. PK95 Uptime läuft dann als systemd-Dienst und lauscht nur auf `127.0.0.1:3001`. Node 26
-kommt in einen eigenen Ordner, andere Anwendungen auf dem Server behalten ihre Version. Der Server braucht keinen Zugang
-zu GitHub, denn der aktuelle Commit wird von deinem Rechner per SSH übertragen.
+Port 80 und 443 belegt sind. PK95 Uptime läuft dann als systemd-Dienst und lauscht nur auf `127.0.0.1:3001`. Gebaut
+wird auf deinem Rechner, per SSH kommt nur das fertige Programm auf den Server. Der Server braucht weder Go noch Node.js
+noch Zugang zu GitHub.
 
-Voraussetzungen: SSH-Zugang als root, Debian oder Ubuntu mit systemd, ein freier Port 3001.
+Voraussetzungen: auf deinem Rechner Go ab 1.26 und Node.js 26, auf dem Server SSH-Zugang als root, Debian oder Ubuntu mit
+systemd und ein freier Port 3001.
 
 **1. Installieren.** Führe das auf deinem Rechner im Projektordner aus:
 
@@ -74,8 +75,9 @@ ssh root@server 'journalctl -u pk95uptime -o cat | grep Setup-Token | tail -1'
 
 **Update:** Committe deine Änderungen und führe das Skript ohne `--url` aus. Antwortet die neue Version nicht, stellt es
 die vorige wieder her. Eine Installation, die noch als Dienst `uptime` läuft, stellt es dabei auf `pk95uptime` um und
-übernimmt Einstellungen und Daten. Mit `--dry-run` baut es nur auf dem Server und zeigt Änderungen an der Dienstdatei,
-ohne etwas zu ändern.
+übernimmt Einstellungen und Daten. Mit `--dry-run` prüft es nur, ob das Programm auf dem Server startet, und zeigt
+Änderungen an der Dienstdatei, ohne etwas zu ändern. Das Node.js älterer Versionen in `/opt/pk95uptime-node` entfernt das
+zweite Update, denn bis dahin braucht es die vorige Version.
 
 ```sh
 deploy/deploy.sh root@server
@@ -118,8 +120,8 @@ Klartext. Bewahre es entsprechend auf.
 
 ## Ping-Rechte
 
-Ping-Monitore rufen `ping` aus dem Image auf, der Container läuft als Benutzer `node`. Es gibt zwei Wege, die beide in
-der `compose.yaml` der README stehen:
+Ping-Monitore rufen `ping` aus dem Image auf, der Container läuft als Benutzer `uptime` (uid 1000). Es gibt
+zwei Wege, die beide in der `compose.yaml` der README stehen:
 
 - `sysctls: net.ipv4.ping_group_range: "0 2147483647"` erlaubt ICMP-Datagramm-Sockets ohne besondere Rechte. So macht
   es PK95 Core (dort `"0 65535"`, weil ein unprivilegierter LXC nur 65536 Gruppen-IDs abbildet).

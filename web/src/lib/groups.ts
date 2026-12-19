@@ -1,4 +1,4 @@
-// Pure rules of the grouped monitor list: no DOM and no React, so server/web-groups.test.ts can
+// Pure rules of the grouped monitor list: no DOM and no React, so web/test/groups.test.ts can
 // run them directly.
 
 import type { MonitorStatus, MonitorSummary } from '../../../shared/api.ts';

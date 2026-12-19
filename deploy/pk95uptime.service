@@ -8,8 +8,7 @@ Type=simple
 User=pk95uptime
 Group=pk95uptime
 WorkingDirectory=/opt/pk95uptime
-ExecStart=/opt/pk95uptime-node/bin/node server/index.ts
-Environment=NODE_ENV=production
+ExecStart=/opt/pk95uptime/pk95uptime
 Environment=DATA_DIR=/var/lib/pk95uptime
 EnvironmentFile=/etc/pk95uptime.env
 StateDirectory=pk95uptime
