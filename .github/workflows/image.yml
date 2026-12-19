@@ -21,12 +21,33 @@ jobs:
         with:
           node-version: '26'
           cache: npm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+
+  # The same requests and the same database for this version and for 1.8.0, the last one on Node.js.
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the tag v1.8.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: internal/compare/compare.sh
 
   image:
-    needs: test
+    needs: [test, compare]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -80,28 +101,4 @@ jobs:
       # The image has to start and answer, not only build.
       - name: Start the image
         if: github.event_name == 'pull_request'
-        run: |
-          docker run -d --name smoke -p 127.0.0.1:3001:3001 "${{ steps.build.outputs.imageid }}"
-          for _ in $(seq 1 30); do
-            if curl -fs --max-time 2 http://127.0.0.1:3001/api/health; then echo; docker rm -f smoke >/dev/null; exit 0; fi
-            sleep 1
-          done
-          docker logs smoke
-          exit 1
-      # Demo mode (PK95_DEMO=1) without any network: it has to come up with the sample data
-      # and leave /data empty.
-      - name: Start the image in demo mode
-        if: github.event_name == 'pull_request'
-        run: |
-          docker run -d --name demo --network none -e PK95_DEMO=1 "${{ steps.build.outputs.imageid }}"
-          probe="fetch('http://127.0.0.1:3001/api/public/status/muster-gmbh').then((r) => r.json()).then((p) => process.exit(p.title === 'Muster GmbH – Systemstatus' ? 0 : 1), () => process.exit(1))"
-          for _ in $(seq 1 30); do
-            if docker exec demo node -e "$probe"; then
-              if [ -n "$(docker exec demo ls -A /data)" ]; then echo "/data is not empty"; docker exec demo ls -la /data; exit 1; fi
-              docker rm -f demo >/dev/null
-              exit 0
-            fi
-            sleep 1
-          done
-          docker logs demo
-          exit 1
+        run: scripts/smoke-image.sh "${{ steps.build.outputs.imageid }}"

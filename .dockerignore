@@ -1,6 +1,8 @@
 .git
 .gitignore
 .dockerignore
+.github
+.claude
 .env
 .env.*
 !.env.example
@@ -8,6 +10,8 @@ node_modules
 dist
 data
 docs
+deploy
+scripts
 graphify-out
 coverage
 Dockerfile
@@ -18,5 +22,7 @@ README.md
 *.db
 *.db-wal
 *.db-shm
-server/**/*.test.ts
-server/test-helpers.ts
+**/*_test.go
+internal/compare
+web/test
+pk95uptime

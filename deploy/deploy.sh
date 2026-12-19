@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Installs or updates PK95 Uptime on a server without Docker, from this machine.
-# The server needs no access to GitHub: the current commit is sent over SSH.
+# The current commit is built here and only the result is sent over SSH, so the server needs neither
+# Go nor Node.js nor access to GitHub. This machine needs both.
 #
 #   deploy/deploy.sh root@server --url https://status.example.com   first installation
 #   deploy/deploy.sh root@server                                    update
@@ -42,10 +43,34 @@ if [[ -n $(git status --porcelain) ]]; then
   echo "Es gibt nicht committete Änderungen. Bitte erst committen." >&2
   exit 1
 fi
+for tool in go npm; do
+  command -v "$tool" >/dev/null || { echo "$tool fehlt auf diesem Rechner." >&2; exit 1; }
+done
 commit=$(git rev-parse --short HEAD)
 staging=/opt/pk95uptime.new
 
+case $(ssh -o BatchMode=yes "$target" uname -m) in
+  x86_64) arch=amd64 ;;
+  aarch64) arch=arm64 ;;
+  *) echo "Die Architektur des Servers wird nicht unterstützt." >&2; exit 1 ;;
+esac
+
+umask 022
+build=$(mktemp -d)
+trap 'rm -rf "$build"' EXIT
+echo "Baue $commit für linux/$arch ..."
+mkdir "$build/src" "$build/out"
+git archive --format=tar HEAD | tar -x -C "$build/src"
+(
+  cd "$build/src"
+  npm ci --no-audit --no-fund --loglevel=error
+  npm run build --silent
+  CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w" -o "$build/out/pk95uptime" .
+  cp -R deploy "$build/out/deploy"
+)
+echo "$commit" > "$build/out/.deployed"
+
 echo "Übertrage $commit nach $target ..."
-git archive --format=tar HEAD | ssh -o BatchMode=yes "$target" \
-  "rm -rf $staging && mkdir -p $staging && tar -x -C $staging"
+COPYFILE_DISABLE=1 tar --format ustar -c -C "$build/out" . | ssh -o BatchMode=yes "$target" \
+  "rm -rf $staging && mkdir -p $staging && tar -x --no-same-owner -C $staging"
 ssh -o BatchMode=yes "$target" bash "$staging/deploy/remote-install.sh" "$commit" "$dry_run" "$url"
