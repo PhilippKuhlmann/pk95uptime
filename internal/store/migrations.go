@@ -140,4 +140,19 @@ var migrations = []string{
   );
   CREATE INDEX idx_passkeys_user ON passkeys(user_id);
 	`,
+	// Notifications not delivered yet, so that they survive a restart and can be retried for hours. In
+	// the order of id per channel. Older versions do not know the table and leave it alone.
+	`
+  CREATE TABLE outbox (
+    id INTEGER PRIMARY KEY,
+    channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    monitor_id TEXT NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
+    occurred_at INTEGER NOT NULL,
+    alert TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_outbox_channel ON outbox(channel_id, id);
+  CREATE INDEX idx_outbox_monitor ON outbox(monitor_id);
+	`,
 }

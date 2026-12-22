@@ -481,12 +481,18 @@ func (s *Scheduler) distribute(id string, applied *monitors.Applied) error {
 	if err != nil {
 		return err
 	}
+	at := s.now()
+	if applied.Row.LastCheckAt != nil {
+		at = *applied.Row.LastCheckAt
+	}
 	for _, alert := range applied.Alerts {
-		message, err := notify.AlertMessage(applied.Row, alert)
+		queued, err := notify.NewAlert(applied.Row, alert)
 		if err != nil {
 			return err
 		}
-		s.notifier.Dispatch(targets, message)
+		if len(targets) > 0 {
+			s.notifier.Dispatch(targets, id, queued, at)
+		}
 	}
 	return nil
 }

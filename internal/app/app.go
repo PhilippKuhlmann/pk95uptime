@@ -99,7 +99,7 @@ func Open(cfg *config.Config, options Options) (_ *App, err error) {
 	a.Monitors = monitors.NewStore(a.DB)
 	a.Channels = channels.NewStore(a.DB)
 	a.Bus = events.NewBus()
-	a.Notifier = notify.New(a.Loop, a.Channels, a.now, options.Notifier)
+	a.Notifier = notify.New(a.Loop, a.DB, a.Channels, a.now, options.Notifier)
 	if cfg.Core != nil {
 		// PK95 Core owns the notification channels, so alerts go there.
 		a.Core = core.NewEvents(a.Loop, *cfg.Core, a.now, options.Core)
@@ -144,7 +144,9 @@ func Open(cfg *config.Config, options Options) (_ *App, err error) {
 func (a *App) Start() (err error) {
 	a.Loop.Do(func() {
 		a.stopRetention = retention.Start(a.Loop, a.DB, int64(a.Config.RetentionDays), a.now)
-		err = a.Scheduler.Start()
+		if err = a.Scheduler.Start(); err == nil && a.Core == nil {
+			err = a.Notifier.Start()
+		}
 	})
 	return err
 }

@@ -61,7 +61,7 @@ Ein Timer pro Monitor, startet mit Zufallsversatz, damit nicht alle gleichzeitig
 
 ## Benachrichtigungen
 
-Ein Alarm geht an alle aktivierten Kanäle des Monitors. Zustellung läuft asynchron, darf den Check nicht blockieren, bis zu 3 Versuche mit Backoff. **Fehler werden nie verschluckt:** `lastError`, `lastErrorAt`, `lastSuccessAt` am Kanal setzen, damit die Oberfläche sie zeigt.
+Ein Alarm geht an alle aktivierten Kanäle des Monitors. Zustellung läuft asynchron und darf den Check nicht blockieren. Jede Nachricht wird vor dem ersten Versuch in der Datenbank gespeichert (Tabelle `outbox`) und übersteht so einen Neustart. Jeder Kanal arbeitet seine Nachrichten der Reihe nach ab, damit „wieder erreichbar“ nie vor „ausgefallen“ ankommt. Wiederholt wird mit wachsenden Pausen (2 s, 8 s, 30 s, 2, 5, 15 und 30 Min., dann stündlich) bis 24 Stunden nach dem Ereignis. Eine endgültige Absage (z. B. falsches Token) beendet die Zustellung sofort. Wer einen Kanal speichert, löst den nächsten Versuch sofort aus; ein abgeschalteter oder gelöschter Kanal verwirft seine Nachrichten. Kommt eine Nachricht verspätet an, nennt sie den Zeitpunkt des Ereignisses; ist der gemeldete Ausfall inzwischen vorbei, sagt sie das. Gespeichert werden nur Monitorname und Alarm, keine Zugangsdaten: Jeder Versuch nimmt die aktuellen Einstellungen des Kanals. **Fehler werden nie verschluckt:** `lastError`, `lastErrorAt`, `lastSuccessAt` am Kanal setzen, damit die Oberfläche sie zeigt.
 
 - **telegram**: `sendMessage`, `parse_mode: HTML`, Inhalte escapen.
 - **discord**: Webhook, nur `https://discord.com/api/webhooks/…` oder `discordapp.com`, `allowed_mentions: { parse: [] }`.
