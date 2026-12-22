@@ -403,6 +403,34 @@ type ApplyOptions struct {
 	Signal bool
 	// IgnoreRetries makes a failure count at once.
 	IgnoreRetries bool
+	// From is the state to go on from instead of the stored one, see Memory.
+	From *Memory
+}
+
+// Memory is the state of a monitor while its results could not be written (a full disk): what was
+// reported from memory. Cause belongs to an outage that began then.
+type Memory struct {
+	Runtime state.Runtime
+	Cause   string
+}
+
+// catchUp brings the stored state to what was reported from memory: the runtime, and the incident that
+// memory opened or ended meanwhile.
+func (s *Store) catchUp(id string, from *Memory) error {
+	if err := s.writeRuntime(id, from.Runtime); err != nil {
+		return err
+	}
+	open, err := store.One(s.db, store.Value[int], "SELECT COUNT(*) FROM incidents WHERE monitor_id = ? AND resolved_at IS NULL", id)
+	if err != nil {
+		return err
+	}
+	switch down := from.Runtime.Status == "down"; {
+	case down && *open == 0:
+		return s.applyIncident(id, state.IncidentOpen, from.Runtime.StatusSince, from.Cause)
+	case !down && *open > 0:
+		return s.applyIncident(id, state.IncidentClose, from.Runtime.StatusSince, "")
+	}
+	return nil
 }
 
 // Next is the transition ApplyResult would write, worked out from base without the database.
@@ -439,7 +467,14 @@ func (s *Store) ApplyResult(id string, result state.Outcome, options ApplyOption
 		if err != nil || row == nil || row.Status == "paused" {
 			return err
 		}
-		next, err := Next(row, row.runtime(), result, options)
+		base := row.runtime()
+		if options.From != nil {
+			if err := s.catchUp(id, options.From); err != nil {
+				return err
+			}
+			base = options.From.Runtime
+		}
+		next, err := Next(row, base, result, options)
 		if err != nil {
 			return err
 		}

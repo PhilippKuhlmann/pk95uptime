@@ -43,7 +43,7 @@ type entry struct {
 	// lastMissAt is when the last missed-signal heartbeat was written for a push monitor, 0 if never.
 	lastMissAt int64
 	// memory is the state while results cannot be written, see apply.
-	memory *state.Runtime
+	memory *monitors.Memory
 }
 
 // Signal is what a push monitor's URL received.
@@ -203,16 +203,24 @@ func (s *Scheduler) CheckNow(id string) {
 
 // RecordPush records a signal received on a push monitor's URL.
 func (s *Scheduler) RecordPush(id string, signal Signal) error {
+	// A signal is a statement, not an attempt, so the retry budget does not apply.
+	options := monitors.ApplyOptions{Signal: true, IgnoreRetries: true}
+	e := s.entries[id]
+	if e != nil {
+		options.From = e.memory // a missed signal reported from memory, see apply
+	}
 	applied, err := s.monitors.ApplyResult(id, state.Outcome{
 		CheckResult: model.CheckResult{Status: signal.Status, LatencyMs: signal.LatencyMs, Message: signal.Message},
 		At:          s.now(),
-		// A signal is a statement, not an attempt, so the retry budget does not apply.
-	}, monitors.ApplyOptions{Signal: true, IgnoreRetries: true})
+	}, options)
 	if err != nil || applied == nil {
-		return err
+		return err // the sender learns that it did not count and can try again
+	}
+	if e != nil {
+		e.memory = nil
 	}
 	s.publishResult(id, applied)
-	if e := s.entries[id]; e != nil {
+	if e != nil {
 		e.lastMissAt = 0
 		return s.armPush(e, applied.Row)
 	}
@@ -433,29 +441,29 @@ func (s *Scheduler) execute(ctx context.Context, e *entry, generation int) error
 
 // apply writes a result. If the database cannot be written (a full disk), the result is applied to a
 // copy of the state in memory instead: the alert still goes out, once, and the next check goes on from
-// that copy instead of reporting the same change again. Once writing works again, the alerts follow the
-// copy, so that nothing is reported twice.
+// that copy instead of reporting the same change again. Once writing works again, the stored state is
+// brought to that copy first, so that alerts, incident and history go on from what was reported.
 func (s *Scheduler) apply(e *entry, row *monitors.Row, outcome state.Outcome, options monitors.ApplyOptions) (*monitors.Applied, error) {
+	options.From = e.memory
 	applied, err := s.monitors.ApplyResult(e.id, outcome, options)
 	if err == nil {
-		if applied != nil && e.memory != nil {
-			if next, err := monitors.Next(row, *e.memory, outcome, options); err == nil {
-				applied.Alerts = next.Alerts
-			}
-		}
 		e.memory = nil
 		return applied, nil
 	}
 	log.Error("Monitor "+e.id+": Ergebnis nicht gespeichert, es gilt der Stand im Speicher", err)
-	base := row.Runtime()
+	memory := monitors.Memory{Runtime: row.Runtime()}
 	if e.memory != nil {
-		base = *e.memory
+		memory = *e.memory
 	}
-	next, nextErr := monitors.Next(row, base, outcome, options)
+	next, nextErr := monitors.Next(row, memory.Runtime, outcome, options)
 	if nextErr != nil {
 		return nil, errors.Join(err, nextErr)
 	}
-	e.memory = &next.State
+	memory.Runtime = next.State
+	if next.Incident == state.IncidentOpen {
+		memory.Cause = next.Cause
+	}
+	e.memory = &memory
 	return &monitors.Applied{Row: row.WithResult(next.State, outcome), Alerts: next.Alerts, Retry: next.Retry}, nil
 }
 
