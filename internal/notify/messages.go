@@ -26,27 +26,68 @@ func expiringText(host string, daysLeft *int64) string {
 	return fmt.Sprintf("🟠 Zertifikat von %s läuft in %d Tagen ab", host, *daysLeft)
 }
 
-func AlertMessage(monitor *monitors.Row, alert state.Alert) (Message, error) {
-	name := format.Clean(monitor.Name, 100)
-	var text string
-	switch alert.Kind {
-	case state.AlertDown:
-		text = "🔴 " + name + " ist ausgefallen: " + format.Clean(alert.Message, 300)
-	case state.AlertRecovered:
-		text = "🟢 " + name + " ist wieder erreichbar, Ausfalldauer " + format.Duration(alert.DurationMs)
-	default:
+// Alert is what is kept of an alert until it is delivered: the names as they were at the time, so that
+// the message reads the same after a restart.
+type Alert struct {
+	Kind       state.AlertKind `json:"kind"`
+	Name       string          `json:"name"`
+	Host       string          `json:"host,omitempty"`
+	Message    string          `json:"message,omitempty"`
+	DurationMs int64           `json:"durationMs,omitempty"`
+	DaysLeft   *int64          `json:"daysLeft,omitempty"`
+}
+
+func NewAlert(monitor *monitors.Row, alert state.Alert) (Alert, error) {
+	out := Alert{Kind: alert.Kind, Name: format.Clean(monitor.Name, 100), Message: alert.Message, DurationMs: alert.DurationMs, DaysLeft: alert.DaysLeft}
+	if alert.Kind == state.AlertCertExpiring || alert.Kind == state.AlertCertRenewed {
 		config, err := monitor.ParseConfig()
 		if err != nil {
-			return Message{}, err
+			return Alert{}, err
 		}
-		host := format.Clean(monitors.CertHost(config, name), 100)
-		if alert.Kind == state.AlertCertRenewed {
-			text = "🟢 Zertifikat von " + host + " wurde erneuert"
-		} else {
-			text = expiringText(host, alert.DaysLeft)
+		out.Host = format.Clean(monitors.CertHost(config, out.Name), 100)
+	}
+	return out, nil
+}
+
+// Late says when an alert that could not be delivered at once happened, and whether the outage it
+// reports is over by now.
+type Late struct {
+	At   int64
+	Over bool
+}
+
+func (a Alert) Render(late *Late) Message {
+	var text string
+	switch a.Kind {
+	case state.AlertDown:
+		verb := "ist"
+		if late != nil && late.Over {
+			verb = "war"
+		}
+		text = "🔴 " + a.Name + " " + verb + " ausgefallen: " + format.Clean(a.Message, 300)
+	case state.AlertRecovered:
+		text = "🟢 " + a.Name + " ist wieder erreichbar, Ausfalldauer " + format.Duration(a.DurationMs)
+	case state.AlertCertRenewed:
+		text = "🟢 Zertifikat von " + a.Host + " wurde erneuert"
+	default:
+		text = expiringText(a.Host, a.DaysLeft)
+	}
+	subject := format.Clean(text, 200)
+	if late != nil {
+		text += " (gemeldet " + format.Moment(late.At) + ", verspätet zugestellt)"
+		if late.Over {
+			text += ". Der Ausfall ist inzwischen vorbei."
 		}
 	}
-	return Message{text, format.Clean(text, 200)}, nil
+	return Message{text, subject}
+}
+
+func AlertMessage(monitor *monitors.Row, alert state.Alert) (Message, error) {
+	queued, err := NewAlert(monitor, alert)
+	if err != nil {
+		return Message{}, err
+	}
+	return queued.Render(nil), nil
 }
 
 func TestMessage(channelName string) Message {

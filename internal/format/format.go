@@ -81,6 +81,11 @@ func DayKey(at int64, offsetDays int) string {
 	return time.Date(y, m, d+offsetDays, 12, 0, 0, 0, time.UTC).Format("2006-01-02")
 }
 
+// Moment is a point in time for a message, in the process time zone (TZ): "am 22.12. um 14:05 Uhr".
+func Moment(at int64) string {
+	return time.UnixMilli(at).Format("am 02.01. um 15:04 Uhr")
+}
+
 // DaysUntil counts whole days until expiresAt, rounded down; negative once it has passed.
 func DaysUntil(expiresAt, now int64) int64 {
 	return int64(math.Floor(float64(expiresAt-now) / float64(DayMs)))

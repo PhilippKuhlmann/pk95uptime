@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -19,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"pk95uptime/internal/channels"
+	"pk95uptime/internal/format"
 	"pk95uptime/internal/loop"
 	"pk95uptime/internal/model"
 	"pk95uptime/internal/monitors"
@@ -86,8 +88,10 @@ func (e *endpoint) RoundTrip(req *http.Request) (*http.Response, error) {
 type fixture struct {
 	*Notifier
 	*endpoint
-	t     *testing.T
-	store *channels.Store
+	t       *testing.T
+	db      *store.DB
+	store   *channels.Store
+	monitor string
 }
 
 func newFixture(t *testing.T, options Options, script ...answer) *fixture {
@@ -97,12 +101,25 @@ func newFixture(t *testing.T, options Options, script ...answer) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	e := &endpoint{script: script}
+	f := reopen(t, db, options, &endpoint{script: script})
+	row, err := monitors.NewStore(db).Create(model.MonitorInput{Name: "Website", IntervalSeconds: 60, TimeoutSeconds: 5, RetryIntervalSeconds: 5,
+		Config: model.MonitorConfig{Type: "tcp", Host: "example.com", Port: 443}}, f.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.monitor = row.ID
+	return f
+}
+
+// reopen is a new start on the same database.
+func reopen(t *testing.T, db *store.DB, options Options, e *endpoint) *fixture {
 	if options.Deps.HTTP == nil {
 		options.Deps.HTTP = e
 	}
 	list := channels.NewStore(db)
-	return &fixture{New(loop.New(), list, func() int64 { return time.Now().UnixMilli() }, options), e, t, list}
+	f := &fixture{New(loop.New(), db, list, func() int64 { return time.Now().UnixMilli() }, options), e, t, db, list, ""}
+	t.Cleanup(func() { f.loop.Do(func() { f.Drain(time.Second) }) })
+	return f
 }
 
 func (f *fixture) add(config model.ChannelConfig) channels.Stored {
@@ -118,8 +135,39 @@ func (f *fixture) add(config model.ChannelConfig) channels.Stored {
 	return *channel
 }
 
-func (f *fixture) dispatch(channel channels.Stored, message Message) {
-	f.loop.Do(func() { f.Dispatch([]channels.Stored{channel}, message) })
+var down = Alert{Kind: state.AlertDown, Name: "Website", Message: "Statuscode 503"}
+
+func (f *fixture) dispatch(channel channels.Stored, alert Alert) {
+	f.loop.Do(func() { f.Dispatch([]channels.Stored{channel}, f.monitor, alert, f.now()) })
+}
+
+func (f *fixture) exec(query string, args ...any) {
+	f.t.Helper()
+	f.loop.Do(func() {
+		if err := f.db.Run(query, args...); err != nil {
+			f.t.Fatal(err)
+		}
+	})
+}
+
+func (f *fixture) waiting() (n int) {
+	f.t.Helper()
+	f.loop.Do(func() {
+		if err := f.db.QueryRow("SELECT COUNT(*) FROM outbox").Scan(&n); err != nil {
+			f.t.Fatal(err)
+		}
+	})
+	return n
+}
+
+func (f *fixture) texts() (list []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, got := range f.received {
+		text, _ := got.body["text"].(string)
+		list = append(list, text)
+	}
+	return list
 }
 
 func (f *fixture) test(channel channels.Stored, message Message) (text string) {
@@ -215,30 +263,37 @@ func TestWebhookURLs(t *testing.T) {
 	}
 }
 
-func TestDelivery(t *testing.T) {
-	status := func(codes ...int) (script []answer) {
-		for _, code := range codes {
-			script = append(script, answer{status: code})
-		}
-		return script
+func status(codes ...int) (script []answer) {
+	for _, code := range codes {
+		script = append(script, answer{status: code})
 	}
+	return script
+}
+
+func repeat(code, n int) []answer { return status(slices.Repeat([]int{code}, n)...) }
+
+func TestDelivery(t *testing.T) {
 	for _, c := range []struct {
 		name      string
 		script    []answer
+		wait      time.Duration
 		attempts  int
 		lastError string
 	}{
-		{"retries up to 3 attempts", status(500, 502), 3, ""},
-		{"gives up after 3 attempts", status(500, 500, 500), 3, "Telegram antwortet mit HTTP 500"},
-		{"a definite no is not retried", status(401), 1, "Telegram antwortet mit HTTP 401"},
-		{"429 is retried", status(429), 2, ""},
+		{"delivered at once", nil, time.Minute, 1, ""},
+		{"retried quickly at first", status(500, 502), time.Minute, 3, ""},
+		{"429 is retried", status(429), time.Minute, 2, ""},
+		{"a definite no is not retried", status(401), time.Hour, 1, "Telegram antwortet mit HTTP 401"},
+		// 2 s, 8 s, 30 s, 2, 5, 15 and 30 min, then every hour.
+		{"retried for hours", repeat(500, 12), 6 * time.Hour, 13, ""},
+		{"given up after a day", repeat(500, 100), 30 * time.Hour, 32, "Telegram antwortet mit HTTP 500. Nach 24 Stunden aufgegeben."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				f := newFixture(t, Options{}, c.script...)
 				channel := f.add(telegram)
-				f.dispatch(channel, message)
-				time.Sleep(time.Minute)
+				f.dispatch(channel, down)
+				time.Sleep(c.wait)
 				synctest.Wait()
 				if len(f.received) != c.attempts || f.lastError(channel) != c.lastError {
 					t.Errorf("%d attempts, error %q", len(f.received), f.lastError(channel))
@@ -246,24 +301,200 @@ func TestDelivery(t *testing.T) {
 				if got := f.get(channel); (got.LastSuccessAt != nil) != (c.lastError == "") {
 					t.Errorf("got %+v", got)
 				}
+				if f.waiting() != 0 {
+					t.Error("still waiting")
+				}
 			})
 		})
 	}
 
-	t.Run("messages to one channel keep their order", func(t *testing.T) {
+	t.Run("a failure says when the next attempt is", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			f := newFixture(t, Options{}, status(500)...)
 			channel := f.add(telegram)
-			f.dispatch(channel, Message{Text: "eins"})
-			f.dispatch(channel, Message{Text: "zwei"})
+			f.dispatch(channel, down)
+			synctest.Wait()
+			want := "Telegram antwortet mit HTTP 500. Neuer Versuch " + format.Moment(time.Now().Add(2*time.Second).UnixMilli()) + "."
+			if f.lastError(channel) != want || f.waiting() != 1 {
+				t.Errorf("got %q", f.lastError(channel))
+			}
+		})
+	})
+
+	t.Run("a late message says when it happened", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFixture(t, Options{}, repeat(500, 8)...)
+			channel := f.add(telegram)
+			at := time.Now().UnixMilli()
+			f.dispatch(channel, Alert{Kind: state.AlertRecovered, Name: "Website", DurationMs: 60_000})
+			time.Sleep(3 * time.Hour)
+			synctest.Wait()
+			texts := f.texts()
+			if texts[0] != "🟢 Website ist wieder erreichbar, Ausfalldauer 1 Min." ||
+				texts[len(texts)-1] != "🟢 Website ist wieder erreichbar, Ausfalldauer 1 Min. (gemeldet "+format.Moment(at)+", verspätet zugestellt)" {
+				t.Errorf("got %q", texts)
+			}
+		})
+	})
+
+	t.Run("a late outage that is over does not read as if it went on", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFixture(t, Options{}, repeat(500, 4)...)
+			channel := f.add(telegram)
+			at := time.Now().UnixMilli()
+			f.exec("INSERT INTO incidents (id, monitor_id, started_at, cause) VALUES ('i1', ?, ?, 'Statuscode 503')", f.monitor, at)
+			f.dispatch(channel, down)
+			time.Sleep(30 * time.Second)
+			if synctest.Wait(); len(f.texts()) != 3 {
+				t.Fatalf("got %q", f.texts())
+			}
+			// Still down after three attempts: it says when, but not that it is over.
+			f.exec("UPDATE outbox SET next_at = 0")
+			f.loop.Do(func() { f.Retry(channel.ID) })
+			synctest.Wait()
+			still := "🔴 Website ist ausgefallen: Statuscode 503 (gemeldet " + format.Moment(at) + ", verspätet zugestellt)"
+			if texts := f.texts(); texts[3] != still {
+				t.Errorf("got %q", texts[3])
+			}
+			// It recovers while the outage still waits; the news of the recovery waits behind it.
+			ended := time.Now().UnixMilli()
+			f.exec("UPDATE incidents SET resolved_at = ?", ended)
+			f.dispatch(channel, Alert{Kind: state.AlertRecovered, Name: "Website", DurationMs: 120_000})
+			time.Sleep(time.Hour)
+			synctest.Wait()
+			texts := f.texts()
+			want := []string{
+				"🔴 Website war ausgefallen: Statuscode 503 (gemeldet " + format.Moment(at) + ", verspätet zugestellt). Der Ausfall ist inzwischen vorbei.",
+				"🟢 Website ist wieder erreichbar, Ausfalldauer 2 Min. (gemeldet " + format.Moment(ended) + ", verspätet zugestellt)",
+			}
+			if !reflect.DeepEqual(texts[4:], want) {
+				t.Errorf("got %q", texts[4:])
+			}
+		})
+	})
+
+	t.Run("messages to one channel keep their order", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFixture(t, Options{}, repeat(500, 5)...)
+			channel := f.add(telegram)
+			f.dispatch(channel, Alert{Kind: state.AlertDown, Name: "eins", Message: "x"})
+			f.dispatch(channel, Alert{Kind: state.AlertRecovered, Name: "zwei"})
+			time.Sleep(time.Hour)
+			synctest.Wait()
+			var order []string
+			for _, text := range f.texts() {
+				order = append(order, strings.Fields(text)[1])
+			}
+			if !reflect.DeepEqual(order, []string{"eins", "eins", "eins", "eins", "eins", "eins", "zwei"}) {
+				t.Errorf("got %v", order)
+			}
+		})
+	})
+
+	t.Run("one channel does not hold up another", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFixture(t, Options{}, status(500)...)
+			broken, working := f.add(telegram), f.add(discord)
+			f.dispatch(broken, down)
+			synctest.Wait()
+			f.dispatch(working, down)
+			synctest.Wait()
+			if f.get(working).LastSuccessAt == nil {
+				t.Error("waits for the other channel")
+			}
+		})
+	})
+
+	t.Run("survives a restart", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFixture(t, Options{}, repeat(500, 3)...)
+			channel := f.add(telegram)
+			at := time.Now().UnixMilli()
+			f.dispatch(channel, down)
+			f.dispatch(channel, Alert{Kind: state.AlertRecovered, Name: "Website", DurationMs: 60_000})
+			time.Sleep(20 * time.Second)
+			synctest.Wait()
+			f.loop.Do(func() { f.Drain(5 * time.Second) })
+			if len(f.received) != 3 || f.waiting() != 2 {
+				t.Fatalf("%d attempts, %d waiting", len(f.received), f.waiting())
+			}
+			time.Sleep(10 * time.Minute) // stopped meanwhile
+			f.exec("INSERT INTO incidents (id, monitor_id, started_at, resolved_at, cause) VALUES ('i1', ?, ?, ?, 'x')", f.monitor, at, at+1)
+			next := reopen(t, f.db, Options{}, &endpoint{})
+			next.monitor = f.monitor
+			var err error
+			next.loop.Do(func() { err = next.Start() })
+			synctest.Wait()
+			want := []string{
+				"🔴 Website war ausgefallen: Statuscode 503 (gemeldet " + format.Moment(at) + ", verspätet zugestellt). Der Ausfall ist inzwischen vorbei.",
+				"🟢 Website ist wieder erreichbar, Ausfalldauer 1 Min. (gemeldet " + format.Moment(at) + ", verspätet zugestellt)",
+			}
+			if err != nil || !reflect.DeepEqual(next.texts(), want) || next.waiting() != 0 {
+				t.Errorf("got %q, %v", next.texts(), err)
+			}
+		})
+	})
+
+	t.Run("a clock set back holds nothing for longer than an hour", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFixture(t, Options{}, status(500)...)
+			channel := f.add(telegram)
+			f.dispatch(channel, down)
+			synctest.Wait()
+			f.exec("UPDATE outbox SET next_at = next_at + ?", (48 * time.Hour).Milliseconds())
+			f.loop.Do(func() { f.wake(channel.ID) })
+			time.Sleep(time.Minute)
+			if synctest.Wait(); len(f.received) != 2 || f.waiting() != 0 {
+				t.Errorf("%d attempts", len(f.received))
+			}
+		})
+	})
+
+	t.Run("a database that cannot record the outcome does not cause a flood", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFixture(t, Options{}, repeat(500, 100)...)
+			channel := f.add(telegram)
+			f.dispatch(channel, down)
+			synctest.Wait()
+			f.exec("CREATE TRIGGER stuck BEFORE UPDATE ON outbox BEGIN SELECT RAISE(FAIL, 'voll'); END")
+			time.Sleep(time.Minute)
+			if synctest.Wait(); len(f.received) != 2 {
+				t.Errorf("%d attempts", len(f.received))
+			}
+		})
+	})
+
+	t.Run("corrected settings are tried at once", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFixture(t, Options{}, repeat(500, 5)...)
+			channel := f.add(telegram)
+			f.dispatch(channel, down)
+			time.Sleep(3 * time.Minute)
+			synctest.Wait()
+			if len(f.received) != 5 {
+				t.Fatalf("%d attempts", len(f.received))
+			}
+			f.loop.Do(func() { f.Retry(channel.ID) })
+			synctest.Wait()
+			if len(f.received) != 6 || f.waiting() != 0 {
+				t.Errorf("%d attempts", len(f.received))
+			}
+		})
+	})
+
+	t.Run("a channel switched off or deleted drops its messages", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFixture(t, Options{}, repeat(500, 10)...)
+			off, gone := f.add(telegram), f.add(slack)
+			f.dispatch(off, down)
+			f.dispatch(gone, down)
+			synctest.Wait()
+			f.exec("UPDATE channels SET enabled = 0 WHERE id = ?", off.ID)
+			f.exec("DELETE FROM channels WHERE id = ?", gone.ID)
 			time.Sleep(time.Minute)
 			synctest.Wait()
-			var order []any
-			for _, got := range f.received {
-				order = append(order, got.body["text"])
-			}
-			if !reflect.DeepEqual(order, []any{"eins", "eins", "zwei"}) {
-				t.Errorf("got %v", order)
+			if len(f.received) != 2 || f.waiting() != 0 {
+				t.Errorf("%d attempts, %d waiting", len(f.received), f.waiting())
 			}
 		})
 	})
@@ -274,7 +505,7 @@ func TestDelivery(t *testing.T) {
 			channel := f.add(telegram)
 			f.loop.Do(func() {
 				for range maxQueuedPerChannel + 1 {
-					f.Dispatch([]channels.Stored{channel}, message)
+					f.Dispatch([]channels.Stored{channel}, f.monitor, down, f.now())
 				}
 			})
 			synctest.Wait()
@@ -295,14 +526,16 @@ func TestDelivery(t *testing.T) {
 		}
 	})
 
-	t.Run("drain waits for deliveries and ends the retries", func(t *testing.T) {
+	t.Run("drain ends the retries and keeps what is left", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			f := newFixture(t, Options{}, status(500, 500)...)
 			channel := f.add(telegram)
-			f.dispatch(channel, message)
+			f.dispatch(channel, down)
 			synctest.Wait()
 			f.loop.Do(func() { f.Drain(5 * time.Second) })
-			if len(f.received) != 2 || f.lastError(channel) == "" {
+			time.Sleep(time.Hour)
+			synctest.Wait()
+			if len(f.received) != 1 || f.lastError(channel) == "" || f.waiting() != 1 {
 				t.Errorf("%d attempts, error %q", len(f.received), f.lastError(channel))
 			}
 		})

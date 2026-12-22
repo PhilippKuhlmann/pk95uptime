@@ -596,6 +596,8 @@ func (c *request) updateChannel() error {
 	if channel == nil {
 		return notFound("Der Kanal")
 	}
+	// Corrected settings get a chance at once, instead of after the pause.
+	c.server.Notifier.Retry(channel.ID)
 	return c.json(200, channel)
 }
 
@@ -663,6 +665,8 @@ func (c *request) testChannel() error {
 	if channel == nil {
 		return notFound("Der Kanal")
 	}
+	// Corrected settings get a chance at once, instead of after the pause.
+	c.server.Notifier.Retry(channel.ID)
 	return c.json(200, channel)
 }
 

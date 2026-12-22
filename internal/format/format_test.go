@@ -1,6 +1,9 @@
 package format
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestPercent(t *testing.T) {
 	check := func(good, total int64, want float64) {
@@ -28,5 +31,12 @@ func TestPercent(t *testing.T) {
 	}
 	if Percent(0, 0) != nil {
 		t.Error("no data has no value")
+	}
+}
+
+func TestMoment(t *testing.T) {
+	at := time.Date(2026, 12, 22, 9, 5, 0, 0, time.Local).UnixMilli()
+	if got := Moment(at); got != "am 22.12. um 09:05 Uhr" {
+		t.Errorf("got %q", got)
 	}
 }

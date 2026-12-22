@@ -47,7 +47,7 @@ func start(t *testing.T, s setting) *server {
 	options := app.Options{
 		Version:  "1.2.3",
 		Now:      func() int64 { return time.Now().UnixMilli() + running.ahead.Load() },
-		Notifier: notify.Options{Deps: notify.Deps{HTTP: refuseAll{t}}, Backoff: []time.Duration{}},
+		Notifier: notify.Options{Deps: notify.Deps{HTTP: refuseAll{t}}},
 		Scheduler: scheduler.Options{
 			Check:         up,
 			StartJitter:   func(time.Duration) time.Duration { return 0 },
