@@ -13,6 +13,7 @@ import (
 	"net/mail"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -274,6 +275,23 @@ func TestMailFailures(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("a refused recipient is shown when the others got it", func(t *testing.T) {
+		server := mailServer{secure: true, replies: map[string]string{"RCPT TO:<b@": "550 unknown"}}
+		port, result := server.run(t)
+		f := newFixture(t, Options{})
+		config := email
+		config.Host, config.Port, config.Secure, config.Username, config.Password = "127.0.0.1", int64(port), true, "", ""
+		config.To = "a@example.org, b@example.org"
+		channel := f.add(config)
+		want := "E-Mail an b@example.org abgelehnt (SMTP 550), an die übrigen Empfänger zugestellt"
+		if got := f.test(channel, message); got != want || f.lastError(channel) != want {
+			t.Errorf("got %q", got)
+		}
+		if lines := <-result; !slices.Contains(lines, "DATA") {
+			t.Errorf("not sent: %q", lines)
+		}
+	})
 
 	t.Run("a server that never answers", func(t *testing.T) {
 		listener, err := net.Listen("tcp", "127.0.0.1:0")

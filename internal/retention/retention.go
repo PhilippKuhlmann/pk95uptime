@@ -8,6 +8,7 @@ import (
 	"pk95uptime/internal/format"
 	"pk95uptime/internal/log"
 	"pk95uptime/internal/loop"
+	"pk95uptime/internal/monitors"
 	"pk95uptime/internal/store"
 )
 
@@ -27,6 +28,9 @@ func Prune(db *store.DB, retentionDays, now int64) error {
 		if err := db.Run("DELETE FROM heartbeats WHERE monitor_id = ? AND at < ?", id, now-retentionDays*format.DayMs); err != nil {
 			return err
 		}
+	}
+	if err := monitors.NewStore(db).PruneBuckets(now); err != nil {
+		return err
 	}
 	if err := db.Run("DELETE FROM daily_stats WHERE day < ?", format.DayKey(now, -dailyStatsDays)); err != nil {
 		return err

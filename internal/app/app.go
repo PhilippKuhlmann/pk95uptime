@@ -143,6 +143,9 @@ func Open(cfg *config.Config, options Options) (_ *App, err error) {
 // Start begins checking and cleaning up.
 func (a *App) Start() (err error) {
 	a.Loop.Do(func() {
+		if err = a.Monitors.RebuildBuckets(a.now()); err != nil {
+			return
+		}
 		a.stopRetention = retention.Start(a.Loop, a.DB, int64(a.Config.RetentionDays), a.now)
 		if err = a.Scheduler.Start(); err == nil && a.Core == nil {
 			err = a.Notifier.Start()

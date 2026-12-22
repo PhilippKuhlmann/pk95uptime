@@ -199,6 +199,10 @@ func (d Deps) send(config model.ChannelConfig, message Message) error {
 	if err == nil {
 		return nil
 	}
+	var partial *partialDelivery
+	if errors.As(err, &partial) {
+		return &DeliveryError{partial.Error(), true}
+	}
 	var mail *mailError
 	// 5xx from the SMTP server is a definite no (bad login, unknown recipient).
 	permanent := errors.As(err, &mail) && mail.response >= 500

@@ -75,27 +75,48 @@ func resolverAddress(value string) (string, error) {
 	return "", errors.New("Invalid IP address: " + value)
 }
 
-// lookup asks one server after the other, each once. An answer that the name or the record does not
-// exist is final; any other failure moves on to the next server.
+// lookup asks the servers in turn until one answers. An answer that the name or the record does not
+// exist is final. A server that says nothing, or a lost packet, costs one share of the time and not all
+// of it: every server is asked twice (a single one three times), and each try waits for its share of
+// the time that is left.
 func lookup(ctx context.Context, servers []string, host, recordType string) ([]string, error) {
 	name, err := dnsmessage.NewName(strings.TrimSuffix(host, ".") + ".")
 	if err != nil {
 		return nil, errBadName
 	}
 	question := dnsmessage.Question{Name: name, Type: recordTypes[recordType], Class: dnsmessage.ClassINET}
+	tries := 2 * len(servers)
+	if len(servers) == 1 {
+		tries = 3
+	}
 	var last error
-	for _, server := range servers {
-		records, err := ask(ctx, server, question, true)
-		if errors.Is(err, dnsError("EFORMERR")) {
-			// An old server that does not know EDNS.
-			records, err = ask(ctx, server, question, false)
+	for i := 0; i < tries && ctx.Err() == nil; i++ {
+		try, cancel := ctx, context.CancelFunc(func() {})
+		if deadline, ok := ctx.Deadline(); ok {
+			try, cancel = context.WithTimeout(ctx, time.Until(deadline)/time.Duration(tries-i))
 		}
+		records, err := askServer(try, servers[i%len(servers)], question)
+		cancel()
 		if err == nil || errors.Is(err, errNotFound) || errors.Is(err, errNoData) || errors.Is(err, errBadName) {
 			return records, err
 		}
-		last = err
+		if last == nil || !errors.Is(err, errTimeout) {
+			last = err // a server that answered says more than one that kept silent
+		}
+	}
+	if last == nil {
+		last = errTimeout
 	}
 	return nil, last
+}
+
+func askServer(ctx context.Context, server string, question dnsmessage.Question) ([]string, error) {
+	records, err := ask(ctx, server, question, true)
+	if errors.Is(err, dnsError("EFORMERR")) {
+		// An old server that does not know EDNS.
+		records, err = ask(ctx, server, question, false)
+	}
+	return records, err
 }
 
 func buildQuery(id uint16, question dnsmessage.Question, edns bool) ([]byte, error) {
@@ -288,6 +309,9 @@ func checkDNS(ctx context.Context, config model.MonitorConfig, timeout time.Dura
 			}
 			servers = []string{server}
 		}
+		// The deadline lets lookup share the time between its tries.
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
 		records, err := lookup(ctx, servers, config.Host, config.RecordType)
 		if err != nil {
 			return failure(describeDNS(err, config), nil, nil)
