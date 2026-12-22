@@ -422,6 +422,7 @@ func (s *smtpSession) deliver(m Mail) error {
 	}
 	accepted := false
 	var rejected *mailError
+	var refused []string
 	for _, recipient := range to {
 		_, err := s.command("RCPT TO:<"+recipient.address+">", 2, mailEnvelope)
 		var refusal *mailError
@@ -429,6 +430,7 @@ func (s *smtpSession) deliver(m Mail) error {
 		case err == nil:
 			accepted = true
 		case errors.As(err, &refusal) && refusal.response > 0:
+			refused = append(refused, recipient.address)
 			// One deferred recipient makes another attempt worthwhile, so that reply counts.
 			if rejected == nil || rejected.response >= 500 {
 				rejected = refusal
@@ -445,6 +447,22 @@ func (s *smtpSession) deliver(m Mail) error {
 	}
 	body := compose(m, from, to, time.Now())
 	body = strings.ReplaceAll("\r\n"+body, "\r\n.", "\r\n..")[2:]
-	_, err := s.command(body+"\r\n.", 2, mailMessage)
-	return err
+	if _, err := s.command(body+"\r\n.", 2, mailMessage); err != nil {
+		return err
+	}
+	if len(refused) > 0 {
+		return &partialDelivery{refused, rejected.response}
+	}
+	return nil
+}
+
+// partialDelivery: the message went out, but not to every recipient. Sending it again would reach the
+// others twice.
+type partialDelivery struct {
+	refused  []string
+	response int
+}
+
+func (e *partialDelivery) Error() string {
+	return fmt.Sprintf("E-Mail an %s abgelehnt (SMTP %d), an die übrigen Empfänger zugestellt", strings.Join(e.refused, ", "), e.response)
 }

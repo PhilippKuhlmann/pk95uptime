@@ -3,6 +3,7 @@ package notify
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"pk95uptime/internal/channels"
@@ -50,9 +51,12 @@ type Notifier struct {
 	options  Options
 	// workers has the wake-up signal of every channel that is working through its messages.
 	workers map[string]chan struct{}
-	stop    chan struct{}
-	idle    chan struct{}
-	closed  bool
+	// held are messages that could not be stored (a full disk). They are sent from memory, so they do
+	// not survive a restart, but they are not lost while the program runs.
+	held   map[string][]*queued
+	stop   chan struct{}
+	idle   chan struct{}
+	closed bool
 }
 
 func New(l *loop.Loop, db *store.DB, list *channels.Store, now func() int64, options Options) *Notifier {
@@ -65,7 +69,7 @@ func New(l *loop.Loop, db *store.DB, list *channels.Store, now func() int64, opt
 	if len(options.Backoff) == 0 {
 		options.Backoff = defaultBackoff
 	}
-	return &Notifier{loop: l, db: db, channels: list, now: now, options: options, workers: map[string]chan struct{}{}, stop: make(chan struct{})}
+	return &Notifier{loop: l, db: db, channels: list, now: now, options: options, workers: map[string]chan struct{}{}, held: map[string][]*queued{}, stop: make(chan struct{})}
 }
 
 // Start resumes the messages a previous run could not deliver.
@@ -99,19 +103,34 @@ func (n *Notifier) Dispatch(list []channels.Stored, monitorID string, alert Aler
 				channel.ID, monitorID, at, string(payload), n.now())
 		}
 		if err != nil {
-			log.Error("Kanal "+channel.ID+": Benachrichtigung nicht gespeichert", err)
-			n.recordError(channel, "Nachricht konnte nicht gespeichert werden und wurde nicht gesendet")
-			continue
+			n.hold(channel, monitorID, string(payload), at, err)
 		}
 		n.wake(channel.ID)
 	}
+}
+
+// hold keeps a message in memory that could not be stored. It goes out after the stored messages of
+// the channel that were there before it, so the order stays.
+func (n *Notifier) hold(channel channels.Stored, monitorID, payload string, at int64, err error) {
+	log.Error("Kanal "+channel.ID+": Benachrichtigung nicht gespeichert, sie wird aus dem Speicher gesendet", err)
+	if len(n.held[channel.ID]) >= maxQueuedPerChannel {
+		n.recordError(channel, "Warteschlange voll, Nachricht verworfen")
+		return
+	}
+	var after int64
+	if last, err := store.One(n.db, store.Value[int64], "SELECT COALESCE(MAX(id), 0) FROM outbox WHERE channel_id = ?", channel.ID); err == nil {
+		after = *last
+	}
+	n.held[channel.ID] = append(n.held[channel.ID], &queued{after: after, monitorID: monitorID, occurredAt: at, alert: payload, nextAt: n.now()})
 }
 
 // Retry sends the waiting messages of a channel at once, e.g. after its settings were corrected.
 func (n *Notifier) Retry(channelID string) {
 	if err := n.db.Run("UPDATE outbox SET next_at = ? WHERE channel_id = ?", n.now(), channelID); err != nil {
 		log.Error("Kanal "+channelID+": Warteschlange nicht geändert", err)
-		return
+	}
+	for _, q := range n.held[channelID] {
+		q.nextAt = n.now()
 	}
 	n.wake(channelID)
 }
@@ -133,8 +152,11 @@ func (n *Notifier) wake(id string) {
 	go n.work(id, signal)
 }
 
+// queued is a stored message, or with id 0 one held in memory.
 type queued struct {
-	id         int64
+	id int64
+	// after is, for a held message, the last stored message of the channel that goes out before it.
+	after      int64
 	monitorID  string
 	occurredAt int64
 	alert      string
@@ -163,6 +185,10 @@ func (n *Notifier) work(id string, signal chan struct{}) {
 	longest := n.options.Backoff[len(n.options.Backoff)-1]
 	for !n.closed {
 		next, err := n.head(id)
+		held := n.held[id]
+		if len(held) > 0 && (err != nil || next == nil || next.id > held[0].after) {
+			next, err = held[0], nil
+		}
 		if err != nil {
 			log.Error("Kanal "+id+": Warteschlange nicht gelesen", err)
 			n.wait(signal, retryAfterError)
@@ -210,12 +236,13 @@ func (n *Notifier) attempt(channelID string, next *queued) (pause time.Duration,
 	}
 	if channel == nil || !channel.Enabled {
 		// Switched off or deleted meanwhile: its messages are no longer wanted.
+		delete(n.held, channelID)
 		return n.forget("DELETE FROM outbox WHERE channel_id = ?", channelID), true
 	}
 	var alert Alert
 	if err := json.Unmarshal([]byte(next.alert), &alert); err != nil {
 		log.Error("Kanal "+channelID+": gespeicherte Nachricht unlesbar", err)
-		return n.forget("DELETE FROM outbox WHERE id = ?", next.id), false
+		return n.remove(channelID, next), false
 	}
 	err = n.send(*channel, alert.Render(n.late(next, alert)))
 	now := n.now()
@@ -230,13 +257,29 @@ func (n *Notifier) attempt(channelID string, next *queued) (pause time.Duration,
 	default:
 		wait := n.options.Backoff[min(next.attempts, len(n.options.Backoff)-1)]
 		n.recordError(*channel, failureText(*channel, err)+". Neuer Versuch "+format.Moment(now+wait.Milliseconds())+".")
+		if next.id == 0 {
+			next.attempts, next.nextAt = next.attempts+1, now+wait.Milliseconds()
+			return 0, false
+		}
 		if err := n.db.Run("UPDATE outbox SET attempts = attempts + 1, next_at = ? WHERE id = ?", now+wait.Milliseconds(), next.id); err != nil {
 			log.Error("Kanal "+channelID+": Warteschlange nicht geändert", err)
 			return max(wait, retryAfterError), false
 		}
 		return 0, false
 	}
-	return n.forget("DELETE FROM outbox WHERE id = ?", next.id), false
+	return n.remove(channelID, next), false
+}
+
+// remove ends a message that was delivered or given up.
+func (n *Notifier) remove(channelID string, next *queued) time.Duration {
+	if next.id == 0 {
+		n.held[channelID] = n.held[channelID][1:]
+		if len(n.held[channelID]) == 0 {
+			delete(n.held, channelID)
+		}
+		return 0
+	}
+	return n.forget("DELETE FROM outbox WHERE id = ?", next.id)
 }
 
 // late is nil for a message that goes out in time. A late outage message says whether the outage is
@@ -332,6 +375,9 @@ func (n *Notifier) Drain(timeout time.Duration) {
 	}
 	n.closed = true
 	close(n.stop)
+	for id, held := range n.held {
+		log.Warn(fmt.Sprintf("Kanal %s: %d nicht gespeicherte Benachrichtigungen gehen beim Beenden verloren", id, len(held)))
+	}
 	if len(n.workers) == 0 {
 		return
 	}

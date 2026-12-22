@@ -405,6 +405,31 @@ type ApplyOptions struct {
 	IgnoreRetries bool
 }
 
+// Next is the transition ApplyResult would write, worked out from base without the database.
+func Next(row *Row, base state.Runtime, result state.Outcome, options ApplyOptions) (state.Transition, error) {
+	config, err := row.ParseConfig()
+	if err != nil {
+		return state.Transition{}, err
+	}
+	input := state.Input{Runtime: base, Retries: row.Retries, CertWarnDays: certWarnDays(config)}
+	if options.IgnoreRetries {
+		input.Retries = 0
+	}
+	return state.Next(input, result), nil
+}
+
+// Runtime is the part of the row the state machine works on.
+func (r *Row) Runtime() state.Runtime { return r.runtime() }
+
+// WithResult is a copy of the row as ApplyResult would leave it, for when it could not be written.
+func (r *Row) WithResult(next state.Runtime, result state.Outcome) *Row {
+	c := *r
+	c.Status, c.StatusSince, c.ConsecutiveFailures = next.Status, next.StatusSince, next.ConsecutiveFailures
+	c.CertExpiresAt, c.LastCertAlertDays = next.CertExpiresAt, next.LastCertAlertDays
+	c.LastCheckAt, c.LastLatencyMs, c.LastMessage = &result.At, result.LatencyMs, &result.Message
+	return &c
+}
+
 // ApplyResult runs the state machine for one check result and persists the outcome atomically. It
 // returns nil when the monitor is gone or paused, so a late result changes nothing.
 func (s *Store) ApplyResult(id string, result state.Outcome, options ApplyOptions) (*Applied, error) {
@@ -414,15 +439,10 @@ func (s *Store) ApplyResult(id string, result state.Outcome, options ApplyOption
 		if err != nil || row == nil || row.Status == "paused" {
 			return err
 		}
-		config, err := row.ParseConfig()
+		next, err := Next(row, row.runtime(), result, options)
 		if err != nil {
 			return err
 		}
-		input := state.Input{Runtime: row.runtime(), Retries: row.Retries, CertWarnDays: certWarnDays(config)}
-		if options.IgnoreRetries {
-			input.Retries = 0
-		}
-		next := state.Next(input, result)
 
 		if err := s.writeRuntime(id, next.State); err != nil {
 			return err
@@ -440,6 +460,9 @@ func (s *Store) ApplyResult(id string, result state.Outcome, options ApplyOption
 		err = s.db.Run("INSERT INTO heartbeats (monitor_id, at, status, latency_ms, message) VALUES (?, ?, ?, ?, ?)",
 			id, result.At, next.Heartbeat, result.LatencyMs, message)
 		if err != nil {
+			return err
+		}
+		if err := s.countBucket(id, result.At, next.Heartbeat); err != nil {
 			return err
 		}
 		// Attempts inside the retry budget do not count towards uptime.
@@ -529,10 +552,59 @@ func scanCount(s store.Scanner) (Count, error) {
 	return c, err
 }
 
+// uptimeSince counts the checks after since: whole half hours from status_buckets, and the checks of
+// the half hour since falls into one by one.
 func (s *Store) uptimeSince(id string, since int64) (*float64, error) {
-	c, err := scanCount(s.db.QueryRow(`SELECT COALESCE(SUM(status IN ('up', 'warn')), 0), COALESCE(SUM(status = 'down'), 0)
-		FROM heartbeats WHERE monitor_id = ? AND at > ?`, id, since))
+	edge := (since/StatusBarMs + 1) * StatusBarMs
+	c, err := scanCount(s.db.QueryRow(`SELECT
+		  (SELECT COALESCE(SUM(up + warn), 0) FROM status_buckets WHERE monitor_id = :id AND start >= :edge) +
+		  (SELECT COALESCE(SUM(status IN ('up', 'warn')), 0) FROM heartbeats WHERE monitor_id = :id AND at > :since AND at < :edge),
+		  (SELECT COALESCE(SUM(down), 0) FROM status_buckets WHERE monitor_id = :id AND start >= :edge) +
+		  (SELECT COALESCE(SUM(status = 'down'), 0) FROM heartbeats WHERE monitor_id = :id AND at > :since AND at < :edge)`,
+		sql.Named("id", id), sql.Named("since", since), sql.Named("edge", edge)))
 	return format.Percent(c.Good, c.Good+c.Bad), err
+}
+
+// countBucket adds a check to the running totals of its half hour.
+func (s *Store) countBucket(id string, at int64, status string) error {
+	var up, warn, down int
+	switch status {
+	case "up":
+		up = 1
+	case "warn":
+		warn = 1
+	case "down":
+		down = 1
+	default:
+		return nil
+	}
+	return s.db.Run(`INSERT INTO status_buckets (monitor_id, start, up, warn, down) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (monitor_id, start) DO UPDATE SET up = up + excluded.up, warn = warn + excluded.warn, down = down + excluded.down`,
+		id, at/StatusBarMs*StatusBarMs, up, warn, down)
+}
+
+// bucketDays is how far back the running totals go: a day, and a day of margin for clocks.
+const bucketDays = 2
+
+// RebuildBuckets counts the running totals anew from the heartbeats. On every start, because a version
+// that does not keep them may have run on this database, and demo data is written directly.
+func (s *Store) RebuildBuckets(now int64) error {
+	return s.db.Transaction(func() error {
+		if err := s.db.Run("DELETE FROM status_buckets"); err != nil {
+			return err
+		}
+		return s.db.Run(`INSERT INTO status_buckets (monitor_id, start, up, warn, down)
+			SELECT h.monitor_id, h.at / :width * :width, SUM(h.status = 'up'), SUM(h.status = 'warn'), SUM(h.status = 'down')
+			FROM monitors m CROSS JOIN heartbeats h ON h.monitor_id = m.id AND h.at >= :from
+			WHERE h.status IN ('up', 'warn', 'down')
+			GROUP BY h.monitor_id, h.at / :width`,
+			sql.Named("width", StatusBarMs), sql.Named("from", (now-bucketDays*format.DayMs)/StatusBarMs*StatusBarMs))
+	})
+}
+
+// PruneBuckets drops the running totals nobody asks for any more.
+func (s *Store) PruneBuckets(now int64) error {
+	return s.db.Run("DELETE FROM status_buckets WHERE start < ?", now-bucketDays*format.DayMs)
 }
 
 // UptimeDays is the uptime over the last days calendar days, today included, from the daily totals.
@@ -664,17 +736,12 @@ func (s *Store) StatusBars(now int64) (map[string][]model.StatusBar, error) {
 		bucket int64
 		bar    model.StatusBar
 	}
-	// CROSS JOIN keeps monitors as the outer loop, so SQLite searches idx_heartbeats_monitor_at by
-	// monitor and time range instead of scanning every heartbeat of the retention period.
 	rows, err := store.All(s.db, func(r store.Scanner) (row, error) {
 		var v row
 		err := r.Scan(&v.id, &v.bucket, &v.bar.Up, &v.bar.Warn, &v.bar.Down)
 		return v, err
-	}, `SELECT h.monitor_id, CAST((h.at - :first) / :width AS INTEGER) AS bucket,
-		  SUM(h.status = 'up'), SUM(h.status = 'warn'), SUM(h.status = 'down')
-		FROM monitors m CROSS JOIN heartbeats h ON h.monitor_id = m.id AND h.at >= :first AND h.at < :end
-		WHERE h.status IN ('up', 'warn', 'down')
-		GROUP BY h.monitor_id, bucket`,
+	}, `SELECT b.monitor_id, (b.start - :first) / :width, b.up, b.warn, b.down
+		FROM monitors m CROSS JOIN status_buckets b ON b.monitor_id = m.id AND b.start >= :first AND b.start < :end`,
 		sql.Named("first", first), sql.Named("end", end), sql.Named("width", StatusBarMs))
 	if err != nil {
 		return nil, err

@@ -1,6 +1,6 @@
 {
   "name": "pk95uptime",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -28,6 +28,6 @@
     "@vitejs/plugin-react": "^6.2.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
-    "vite": "^8.3.6"
+    "vite": "^8.4.5"
   }
 }

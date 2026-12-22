@@ -155,4 +155,17 @@ var migrations = []string{
   CREATE INDEX idx_outbox_channel ON outbox(channel_id, id);
   CREATE INDEX idx_outbox_monitor ON outbox(monitor_id);
 	`,
+	// Running totals per monitor and half hour of the last day, so that the monitor list does not count
+	// every check of the day on each request. Rebuilt from the heartbeats on every start, so a version
+	// that does not keep them (1.9 and before) can run in between.
+	`
+  CREATE TABLE status_buckets (
+    monitor_id TEXT NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
+    start INTEGER NOT NULL,
+    up INTEGER NOT NULL DEFAULT 0,
+    warn INTEGER NOT NULL DEFAULT 0,
+    down INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (monitor_id, start)
+  ) WITHOUT ROWID;
+	`,
 }

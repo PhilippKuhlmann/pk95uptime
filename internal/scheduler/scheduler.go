@@ -3,6 +3,7 @@ package scheduler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -41,6 +42,8 @@ type entry struct {
 	nextDelay time.Duration
 	// lastMissAt is when the last missed-signal heartbeat was written for a push monitor, 0 if never.
 	lastMissAt int64
+	// memory is the state while results cannot be written, see apply.
+	memory *state.Runtime
 }
 
 // Signal is what a push monitor's URL received.
@@ -159,6 +162,7 @@ func (s *Scheduler) MonitorChanged(id string) error {
 	}
 	e := s.ensure(id)
 	e.generation++
+	e.memory = nil // the settings changed, the next result starts from what is stored
 	e.nextDelay = 0
 	e.lastMissAt = 0
 	clearTimer(e)
@@ -318,7 +322,7 @@ func (s *Scheduler) onPushDeadline(e *entry, row *monitors.Row) error {
 	if now < pushDeadline(row, config.GraceSeconds, s.startedAt, e.lastMissAt) {
 		return s.armPush(e, row)
 	}
-	applied, err := s.monitors.ApplyResult(e.id, state.Outcome{
+	applied, err := s.apply(e, row, state.Outcome{
 		CheckResult: model.CheckResult{Status: "down", Message: fmt.Sprintf("Kein Signal innerhalb von %d s", row.IntervalSeconds+config.GraceSeconds)},
 		At:          now,
 	}, monitors.ApplyOptions{IgnoreRetries: true})
@@ -415,7 +419,7 @@ func (s *Scheduler) execute(ctx context.Context, e *entry, generation int) error
 	if generation != e.generation {
 		return nil
 	}
-	applied, err := s.monitors.ApplyResult(e.id, state.Outcome{CheckResult: result, At: s.now()}, monitors.ApplyOptions{})
+	applied, err := s.apply(e, row, state.Outcome{CheckResult: result, At: s.now()}, monitors.ApplyOptions{})
 	if err != nil || applied == nil {
 		return err
 	}
@@ -425,6 +429,34 @@ func (s *Scheduler) execute(ctx context.Context, e *entry, generation int) error
 	}
 	s.publishResult(e.id, applied)
 	return nil
+}
+
+// apply writes a result. If the database cannot be written (a full disk), the result is applied to a
+// copy of the state in memory instead: the alert still goes out, once, and the next check goes on from
+// that copy instead of reporting the same change again. Once writing works again, the alerts follow the
+// copy, so that nothing is reported twice.
+func (s *Scheduler) apply(e *entry, row *monitors.Row, outcome state.Outcome, options monitors.ApplyOptions) (*monitors.Applied, error) {
+	applied, err := s.monitors.ApplyResult(e.id, outcome, options)
+	if err == nil {
+		if applied != nil && e.memory != nil {
+			if next, err := monitors.Next(row, *e.memory, outcome, options); err == nil {
+				applied.Alerts = next.Alerts
+			}
+		}
+		e.memory = nil
+		return applied, nil
+	}
+	log.Error("Monitor "+e.id+": Ergebnis nicht gespeichert, es gilt der Stand im Speicher", err)
+	base := row.Runtime()
+	if e.memory != nil {
+		base = *e.memory
+	}
+	next, nextErr := monitors.Next(row, base, outcome, options)
+	if nextErr != nil {
+		return nil, errors.Join(err, nextErr)
+	}
+	e.memory = &next.State
+	return &monitors.Applied{Row: row.WithResult(next.State, outcome), Alerts: next.Alerts, Retry: next.Retry}, nil
 }
 
 // settle schedules what comes after a finished check.

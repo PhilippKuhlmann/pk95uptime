@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -337,6 +338,7 @@ func nameServer(t *testing.T, zone map[string]dnsmessage.Message) string {
 	t.Cleanup(func() { _ = conn.Close() })
 	go func() {
 		buffer := make([]byte, 4096)
+		lost := map[string]bool{}
 		for {
 			n, from, err := conn.ReadFrom(buffer)
 			if err != nil {
@@ -353,6 +355,10 @@ func nameServer(t *testing.T, zone map[string]dnsmessage.Message) string {
 			}
 			if answer.Truncated {
 				continue // stands for a server that says nothing
+			}
+			if strings.HasPrefix(name.String(), "lossy") && !lost[name.String()] {
+				lost[name.String()] = true
+				continue // the first query of these is lost on the way
 			}
 			answer.ID, answer.Response, answer.Questions = query.ID, true, query.Questions
 			for i := range answer.Answers {
@@ -372,6 +378,7 @@ func TestDNS(t *testing.T) {
 		"fail.test.":   {Header: dnsmessage.Header{RCode: dnsmessage.RCodeServerFailure}},
 		"silent.test.": {Header: dnsmessage.Header{Truncated: true}},
 		"empty.test.":  {},
+		"lossy.test.":  {Answers: []dnsmessage.Resource{{Body: &dnsmessage.AResource{A: [4]byte{192, 0, 2, 7}}}}},
 	})
 	query := func(host, expected string) model.MonitorConfig {
 		return model.MonitorConfig{Type: "dns", Host: host, RecordType: "A", Resolver: resolver, Expected: expected}
@@ -392,6 +399,30 @@ func TestDNS(t *testing.T) {
 	broken := query("ok.test", "")
 	broken.Resolver = "nicht-gueltig"
 	expect(t, broken, "down", "")
+	// A lost packet is asked again in time.
+	expect(t, query("lossy.test", ""), "up", "A-Eintrag: 192.0.2.7")
+}
+
+func TestDNSServerThatSaysNothing(t *testing.T) {
+	silent, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	working := nameServer(t, map[string]dnsmessage.Message{"ok.test.": {Answers: []dnsmessage.Resource{{Body: &dnsmessage.AResource{A: [4]byte{192, 0, 2, 7}}}}}})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	start := time.Now()
+	records, err := lookup(ctx, []string{silent.LocalAddr().String(), working}, "ok.test", "A")
+	if err != nil || len(records) != 1 || time.Since(start) > 4*time.Second {
+		t.Errorf("got %v, %v after %v", records, err, time.Since(start))
+	}
+	// With only silent servers it is still a timeout, within the time given.
+	ctx, cancel = context.WithTimeout(context.Background(), 600*time.Millisecond)
+	defer cancel()
+	if _, err := lookup(ctx, []string{silent.LocalAddr().String()}, "ok.test", "A"); !errors.Is(err, errTimeout) {
+		t.Errorf("got %v", err)
+	}
 }
 
 func TestPing(t *testing.T) {

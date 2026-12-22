@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -131,5 +132,78 @@ func TestAlertsAreNotLost(t *testing.T) {
 				t.Errorf("got %q", got)
 			}
 		})
+	})
+}
+
+// A full disk: nothing can be written. The alert still goes out, once.
+func TestAlertWithoutWritableDatabase(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var failing atomic.Bool
+		hook := &webhook{}
+		a, err := Open(&config.Config{DataDir: t.TempDir(), RetentionDays: 30}, Options{
+			Version: "1.2.3",
+			Scheduler: scheduler.Options{
+				Check: func(context.Context, model.MonitorConfig, time.Duration) model.CheckResult {
+					if failing.Load() {
+						return isDown
+					}
+					return isUp
+				},
+				StartJitter: func(time.Duration) time.Duration { return 0 },
+			},
+			Notifier: notify.Options{Deps: notify.Deps{HTTP: hook}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := a.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer shutDown(t, a)
+		exec := func(query string) {
+			a.Loop.Do(func() {
+				if err := a.DB.Run(query); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+		a.Loop.Do(func() {
+			channel, err := a.Channels.Create(model.ChannelInput{Name: "Chat", Enabled: true,
+				Config: model.ChannelConfig{Type: "discord", WebhookURL: "https://discord.com/api/webhooks/1/token"}}, a.now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			row, err := a.Monitors.Create(input(tcp, func(in *model.MonitorInput) { in.Name, in.ChannelIDs = "Website", []string{channel.ID} }), a.now())
+			if err == nil {
+				err = a.Scheduler.MonitorChanged(row.ID)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		for _, table := range []string{"heartbeats", "outbox", "incidents"} {
+			exec("CREATE TRIGGER full_" + table + " BEFORE INSERT ON " + table + " BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END")
+		}
+		exec("CREATE TRIGGER full_monitors BEFORE UPDATE ON monitors BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END")
+		failing.Store(true)
+		time.Sleep(5 * time.Minute)
+		synctest.Wait()
+		if got := hook.messages(); len(got) != 1 || got[0] != "🔴 Website ist ausgefallen: Statuscode 503" {
+			t.Fatalf("while the disk is full: got %q", got)
+		}
+		// Space again: the outage is not reported a second time, its end is.
+		for _, table := range []string{"heartbeats", "outbox", "incidents", "monitors"} {
+			exec("DROP TRIGGER full_" + table)
+		}
+		time.Sleep(3 * time.Minute)
+		failing.Store(false)
+		time.Sleep(2 * time.Minute)
+		synctest.Wait()
+		got := hook.messages()
+		if len(got) != 2 || !strings.HasPrefix(got[1], "🟢 Website ist wieder erreichbar") {
+			t.Errorf("got %q", got)
+		}
 	})
 }
