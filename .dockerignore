@@ -6,8 +6,6 @@
 .env
 .env.*
 !.env.example
-node_modules
-dist
 data
 docs
 deploy
@@ -24,5 +22,4 @@ README.md
 *.db-shm
 **/*_test.go
 internal/compare
-web/test
 pk95uptime

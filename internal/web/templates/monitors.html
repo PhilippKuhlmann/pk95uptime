@@ -1,0 +1,97 @@
+{{/* Monitore: problems on top, the figures, then one table per group (site/seiten/liste.html).
+   Search and status filter are in the address (?suche=, ?status=). monitorsView */}}
+{{define "content"}}
+{{- $d := .Data}}
+<div class="pk-stack" data-page data-live>
+    <div class="pk-pagehead">
+        <div><h1>Monitore</h1><p data-header>{{$d.Header}}</p></div>
+        <div class="pk-actions"><button type="button" class="pk-btn" data-monitor-new>{{icon "plus"}} Monitor anlegen</button></div>
+    </div>
+
+    {{- if $d.Offline}}
+    <div class="pk-note pk-note--red" role="alert" data-offline>
+        <div><b>{{if eq (len $d.Offline) 1}}1 Monitor ist offline{{else}}{{len $d.Offline}} Monitore sind offline{{end}}</b>{{range $i, $m := $d.Offline}}{{if $i}}, {{end}}<a href="/monitors/{{path $m.ID}}">{{$m.Name}}</a>{{if $m.LastMessage}}: {{deref $m.LastMessage ""}}{{end}}{{end}}</div>
+        {{- if eq (len $d.Offline) 1}}{{with index $d.Offline 0}}<a class="pk-btn pk-btn--plain pk-btn--small" href="/monitors/{{path .ID}}">Details ansehen</a>{{end}}
+        {{- else if ne $d.Status "down"}}<a class="pk-btn pk-btn--plain pk-btn--small" href="/?status=down">Alle zeigen</a>{{end}}
+    </div>
+    {{- end}}
+
+    {{- if $d.Total}}
+    <div class="pk-grid pk-grid--s">
+        <a class="pk-tile" href="/"><span class="pk-tile__icon">{{icon "signal"}}</span><span><b>{{$d.Total}}</b><small>Monitore</small></span></a>
+        <a class="pk-tile" href="/?status=up"><span class="pk-tile__icon pk-tile__icon--green">{{icon "check"}}</span><span><b>{{$d.Up}}</b><small>Online</small></span></a>
+        <a class="pk-tile" href="/?status=warn"><span class="pk-tile__icon pk-tile__icon--yellow">{{icon "warn"}}</span><span><b>{{$d.Warn}}</b><small>Mit Warnung</small></span></a>
+        <a class="pk-tile" href="/?status=down"><span class="pk-tile__icon pk-tile__icon--red">{{icon "x"}}</span><span><b>{{$d.Down}}</b><small>Offline</small></span></a>
+    </div>
+
+    <div class="pk-filters up-filters">
+        <select class="pk-input" aria-label="Status" data-status-filter>
+            {{- range $d.Statuses}}<option value="{{.Value}}"{{if eq .Value $d.Status}} selected{{end}}>{{if .Value}}{{.Label}}{{else}}Alle Zustände{{end}}</option>{{end}}
+        </select>
+        <label class="pk-search">{{icon "search"}}<span class="pk-sr">Monitore durchsuchen</span><input class="pk-input" id="monitor-search" type="search" autocomplete="off" spellcheck="false" placeholder="Name, Ziel oder Gruppe" value="{{$d.Search}}" data-monitor-search></label>
+    </div>
+    {{- end}}
+
+    {{- if eq $d.Total 0}}
+    <section class="pk-panel">
+        <div class="pk-empty">{{icon "signal"}}<div><b>Noch keine Monitore</b><p>Ein Monitor prüft eine Webseite, einen Port, einen Namen im DNS oder ein Zertifikat und meldet, wenn etwas ausfällt.</p></div><button type="button" class="pk-btn" data-monitor-new>{{icon "plus"}} Ersten Monitor anlegen</button></div>
+    </section>
+    {{- else if eq $d.Shown 0}}
+    <section class="pk-panel">
+        <div class="pk-empty">{{icon "search"}}<div><b>Kein Monitor passt dazu</b><p>Ändere den Suchbegriff oder den Zustand, oder zeige wieder alle.</p></div><a class="pk-btn pk-btn--plain" href="/" data-search-clear>Alle zeigen</a></div>
+    </section>
+    {{- end}}
+
+    {{- range $g := $d.Groups}}
+    <section class="pk-panel pk-panel--flush" data-group="{{$g.Name}}">
+        {{- if $d.HasGroups}}
+        <div class="pk-panel__head">
+            <h2 class="pk-panel__title">{{if $g.Name}}{{$g.Name}}{{else}}Ohne Gruppe{{end}} <span class="pk-muted pk-small">{{len $g.Rows}}</span>
+                {{- if $g.Down}} <span class="pk-badge pk-badge--red">{{if eq $g.Down 1}}1 Ausfall{{else}}{{$g.Down}} Ausfälle{{end}}</span>{{end}}
+                {{- if $g.Warn}} <span class="pk-badge pk-badge--yellow">{{if eq $g.Warn 1}}1 Warnung{{else}}{{$g.Warn}} Warnungen{{end}}</span>{{end}}</h2>
+            {{- if $g.Name}}
+            <button type="button" class="pk-iconbtn" data-group-rename="{{$g.Name}}" aria-label="Gruppe „{{$g.Name}}“ umbenennen" data-pk-tip="Gruppe umbenennen">{{icon "pencil"}}</button>
+            {{- end}}
+        </div>
+        {{- end}}
+        <div class="pk-tablewrap">
+            <table class="pk-table pk-table--stack" id="{{$g.TableID}}">
+                <thead><tr>
+                    <th><button type="button">Monitor</button></th>
+                    <th><button type="button">Status</button></th>
+                    <th class="pk-col-1280"><span>Letzte 24 Stunden</span></th>
+                    <th class="pk-table__num pk-col-800"><button type="button">Verfügbarkeit</button></th>
+                    <th class="pk-table__num pk-col-1440"><button type="button">Antwortzeit</button></th>
+                    <th><span class="pk-sr">Aktionen</span></th>
+                </tr></thead>
+                <tbody>
+                    {{- range $g.Rows}}
+                    <tr data-monitor="{{.ID}}"{{if eq .Status "paused"}} class="pk-table__off"{{end}}>
+                        <td class="pk-break" data-value="{{lower .Name}}"><a href="/monitors/{{path .ID}}">{{.Name}}</a><small class="pk-break--any">{{typeLabel .Type}} · {{.Target}}</small><small class="pk-alt-800">{{percent .Uptime24h}} verfügbar · {{latency .LastLatencyMs}}</small></td>
+                        <td data-label="Status" data-value="{{.Status}}">{{badge .Status}}{{if and .Retrying (ne .Status "down")}}<small>{{.Retrying}}. Fehlversuch</small>{{end}}</td>
+                        <td data-label="24 Stunden" class="pk-col-1280 up-barcell">{{template "history" (dict "Cells" .Bars "Label" .BarsLabel)}}</td>
+                        <td data-label="Verfügbarkeit" class="pk-table__num pk-col-800" data-value="{{pct .Uptime24h}}"><span data-pk-tip="Verfügbarkeit 24 h" tabindex="0">{{percent .Uptime24h}}</span></td>
+                        <td data-label="Antwortzeit" class="pk-table__num pk-nowrap pk-col-1440" data-value="{{num .LastLatencyMs}}"><span data-pk-tip="Letzte Antwortzeit" tabindex="0">{{latency .LastLatencyMs}}</span></td>
+                        <td class="pk-table__act">
+                            {{- if and (ne .Type "push") (ne .Status "paused")}}
+                            <button type="button" class="pk-iconbtn" data-monitor-check="{{.ID}}" data-name="{{.Name}}" aria-label="{{.Name}} jetzt prüfen" data-pk-tip="Jetzt prüfen">{{icon "refresh"}}</button>
+                            {{- end}}
+                            {{- if eq .Status "paused"}}
+                            <button type="button" class="pk-iconbtn" data-monitor-resume="{{.ID}}" data-name="{{.Name}}" aria-label="{{.Name}} fortsetzen" data-pk-tip="Fortsetzen">{{icon "play"}}</button>
+                            {{- else}}
+                            <button type="button" class="pk-iconbtn" data-monitor-pause="{{.ID}}" data-name="{{.Name}}" aria-label="{{.Name}} pausieren" data-pk-tip="Pausieren">{{icon "stop"}}</button>
+                            {{- end}}
+                            <button type="button" class="pk-iconbtn" data-monitor-edit="{{.ID}}" aria-label="{{.Name}} bearbeiten" data-pk-tip="Bearbeiten">{{icon "pencil"}}</button>
+                            <button type="button" class="pk-iconbtn pk-iconbtn--red" data-monitor-delete="{{.ID}}" data-name="{{.Name}}" aria-label="{{.Name}} löschen" data-pk-tip="Löschen">{{icon "trash"}}</button>
+                        </td>
+                    </tr>
+                    {{- end}}
+                </tbody>
+            </table>
+        </div>
+    </section>
+    {{- end}}
+</div>
+{{template "monitor-dialog" $d.Form}}
+{{template "group-dialog" $d.Form.Groups}}
+{{end}}

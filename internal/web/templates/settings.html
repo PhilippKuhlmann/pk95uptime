@@ -1,0 +1,39 @@
+{{/* Einstellungen: the account of the admin, sign out and change the password. */}}
+{{define "content"}}
+<div class="pk-stack pk-narrow" data-page>
+    <div class="pk-pagehead"><div><h1>Einstellungen</h1><p>Dein Konto für die Verwaltung von PK95 Uptime.</p></div></div>
+
+    <section class="pk-panel">
+        <div class="pk-panel__head"><h2 class="pk-panel__title">Konto</h2></div>
+        <dl class="pk-kv"><div><dt>Angemeldet als</dt><dd>{{.User}}</dd></div></dl>
+        <div class="pk-actions up-gap">
+            <a class="pk-btn pk-btn--plain" href="/account">{{icon "key"}} Passkeys</a>
+            <button type="button" class="pk-btn pk-btn--plain" data-logout>{{icon "logout"}} Abmelden</button>
+        </div>
+    </section>
+
+    <section class="pk-panel">
+        <div class="pk-panel__head"><h2 class="pk-panel__title">Passwort ändern</h2></div>
+        <p class="pk-help">Mindestens 10 Zeichen. Alle anderen Sitzungen werden danach beendet.</p>
+        <form class="pk-form up-gap" novalidate data-password-form>
+            <div class="pk-note pk-note--red pk-form__wide" role="alert" data-general hidden><div></div></div>
+            <div class="pk-field pk-form__wide">
+                <label class="pk-label pk-label--required" for="pw-current">Aktuelles Passwort</label>
+                <div class="pk-inputwrap"><input class="pk-input" id="pw-current" name="currentPassword" type="password" autocomplete="current-password" required><button type="button" class="pk-iconbtn" data-pk-password aria-pressed="false" aria-label="Passwort anzeigen">{{icon "eye"}}</button></div>
+                {{template "err" "currentPassword"}}
+            </div>
+            <div class="pk-field">
+                <label class="pk-label pk-label--required" for="pw-new">Neues Passwort</label>
+                <div class="pk-inputwrap"><input class="pk-input" id="pw-new" name="newPassword" type="password" autocomplete="new-password" minlength="10" required><button type="button" class="pk-iconbtn" data-pk-password aria-pressed="false" aria-label="Passwort anzeigen">{{icon "eye"}}</button></div>
+                {{template "err" "newPassword"}}
+            </div>
+            <div class="pk-field">
+                <label class="pk-label pk-label--required" for="pw-repeat">Neues Passwort wiederholen</label>
+                <div class="pk-inputwrap"><input class="pk-input" id="pw-repeat" name="repeat" type="password" autocomplete="new-password" minlength="10" required><button type="button" class="pk-iconbtn" data-pk-password aria-pressed="false" aria-label="Passwort anzeigen">{{icon "eye"}}</button></div>
+                {{template "err" "repeat"}}
+            </div>
+            <div class="pk-actions pk-actions--end pk-form__wide"><button type="submit" class="pk-btn">Passwort ändern</button></div>
+        </form>
+    </section>
+</div>
+{{end}}

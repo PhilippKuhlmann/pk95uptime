@@ -248,15 +248,11 @@ Statusseiten, eine davon öffentlich unter `/status/muster-gmbh`. Der Verlauf l�
 
 ## Entwicklung
 
-Der Server ist in Go geschrieben, die Oberfläche in React. Voraussetzung sind Go ab 1.26 und Node.js 26; das fertige
-Programm enthält die Oberfläche und braucht kein Node.js.
+Server und Oberfläche sind in Go geschrieben, die Oberfläche im PK95 Design. Voraussetzung ist Go ab 1.26.
 
 ```sh
-npm install
 DATA_DIR=./data go run .      # Server auf Port 3001, Setup-Token im Log
-npm run dev:web               # Oberfläche auf Port 5173
-go test ./...
-npm test && npm run typecheck # Oberfläche
+go vet ./... && go test ./...
 ```
 
 Mehr zu Build, Releases und Tests in [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md), die Spezifikation in

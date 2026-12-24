@@ -1,0 +1,165 @@
+{{/* Benachrichtigungen: the channels with their last delivery, "Testen", on/off, edit and delete;
+   new and edit in a dialog per kind, with the Telegram chat search. channelsView */}}
+{{define "content"}}
+{{- $d := .Data}}
+{{- $now := .Now}}
+<div class="pk-stack" data-page>
+    <div class="pk-pagehead">
+        <div><h1>Benachrichtigungen</h1><p>Kanäle, über die PK95 Uptime Ausfälle und Erholungen meldet. Welche Kanäle ein Monitor nutzt, legst du am Monitor fest.</p></div>
+        <div class="pk-actions"><button type="button" class="pk-btn" data-channel-new>{{icon "plus"}} Kanal anlegen</button></div>
+    </div>
+
+    {{- if not $d.Channels}}
+    <section class="pk-panel">
+        <div class="pk-empty">{{icon "link"}}<div><b>Noch keine Kanäle</b><p>Ein Kanal schickt Alarme per Telegram, Discord, Slack oder E-Mail.</p></div><button type="button" class="pk-btn" data-channel-new>{{icon "plus"}} Ersten Kanal anlegen</button></div>
+    </section>
+    {{- else}}
+    <section class="pk-panel pk-panel--flush">
+        <div class="pk-tablewrap">
+            <table class="pk-table pk-table--stack" id="channels">
+                <thead><tr>
+                    <th aria-sort="ascending"><button type="button">Kanal</button></th>
+                    <th><button type="button">Art</button></th>
+                    <th class="pk-col-800"><button type="button">Zuletzt</button></th>
+                    <th><span class="pk-sr">Ein oder aus</span></th>
+                    <th><span class="pk-sr">Aktionen</span></th>
+                </tr></thead>
+                <tbody>
+                    {{- range $d.Channels}}
+                    {{- $s := delivery . $now}}
+                    <tr data-channel="{{.ID}}"{{if not .Enabled}} class="pk-table__off"{{end}}>
+                        <td class="pk-break" data-value="{{lower .Name}}"><b>{{.Name}}</b><small class="pk-break--any">{{channelTarget .}}</small><small class="pk-alt-800{{if eq $s.Tone "red"}} up-red{{end}}">{{$s.Text}}</small>{{if .DefaultForNewMonitors}}<small>Für neue Monitore vorausgewählt</small>{{end}}</td>
+                        <td data-label="Art"><span class="pk-tag">{{channelType .Config.Type}}</span></td>
+                        <td data-label="Zuletzt" class="pk-col-800"><span class="pk-state{{if $s.Tone}} pk-state--{{$s.Tone}}{{end}}">{{$s.Text}}</span></td>
+                        <td data-label="Aktiv"><button type="button" class="pk-switch" role="switch" aria-checked="{{if .Enabled}}true{{else}}false{{end}}" aria-label="{{.Name}} ein oder aus" data-pk-remote data-channel-toggle="{{.ID}}" data-name="{{.Name}}"></button></td>
+                        <td class="pk-table__act">
+                            <button type="button" class="pk-iconbtn" data-channel-test="{{.ID}}" data-name="{{.Name}}" aria-label="{{.Name}} testen" data-pk-tip="Testnachricht senden">{{icon "arrow-right"}}</button>
+                            <button type="button" class="pk-iconbtn" data-channel-edit="{{.ID}}" aria-label="{{.Name}} bearbeiten" data-pk-tip="Bearbeiten">{{icon "pencil"}}</button>
+                            <button type="button" class="pk-iconbtn pk-iconbtn--red" data-channel-delete="{{.ID}}" data-name="{{.Name}}" aria-label="{{.Name}} löschen" data-pk-tip="Löschen">{{icon "trash"}}</button>
+                        </td>
+                    </tr>
+                    {{- end}}
+                </tbody>
+            </table>
+        </div>
+        <script type="application/json" data-channels>{{jsonScript $d.Channels}}</script>
+    </section>
+    {{- end}}
+</div>
+
+<dialog class="pk-dialog pk-dialog--wide" id="channel-dialog" aria-labelledby="channel-dialog-title">
+    <div class="pk-dialog__head">
+        <h2 class="pk-dialog__title" id="channel-dialog-title">Neuer Kanal</h2>
+        <button type="button" class="pk-iconbtn" data-pk-close aria-label="Schließen">{{icon "x"}}</button>
+    </div>
+    <form novalidate data-channel-form>
+        <div class="pk-dialog__body pk-stack">
+            <div class="pk-note pk-note--red" role="alert" data-general hidden><div></div></div>
+            <div class="pk-form">
+                <div class="pk-field">
+                    <label class="pk-label" for="c-type">Art</label>
+                    <select class="pk-input" id="c-type" name="config.type"><option value="telegram">Telegram</option><option value="discord">Discord</option><option value="slack">Slack</option><option value="email">E-Mail</option></select>
+                    <span class="pk-help" data-type-fixed hidden>Die Art lässt sich nachträglich nicht ändern.</span>
+                </div>
+                <div class="pk-field">
+                    <label class="pk-label pk-label--required" for="c-name">Name</label>
+                    <input class="pk-input" id="c-name" name="name" maxlength="100" required autocomplete="off" placeholder="z. B. Bereitschaft">
+                    {{template "err" "name"}}
+                </div>
+            </div>
+
+            <fieldset class="pk-group">
+                <legend>Verbindung</legend>
+                <p class="pk-help" data-for="telegram">Lege bei @BotFather einen Bot an und kopiere den Token. Schreibe dem Bot dann eine Nachricht oder füge ihn zu einer Gruppe hinzu.</p>
+                <p class="pk-help" data-for="discord">Kanal bearbeiten, Integrationen, Webhooks: neuen Webhook erstellen und die URL kopieren.</p>
+                <p class="pk-help" data-for="slack">Lege unter api.slack.com/apps eine App an, aktiviere „Incoming Webhooks“ und kopiere die URL für den gewünschten Kanal.</p>
+                <p class="pk-help" data-for="email">Trage die SMTP-Daten deines Anbieters ein. Port 465 verschlüsselt direkt, Port 587 per STARTTLS.</p>
+                <div class="pk-form up-gap">
+                    <div class="pk-field pk-form__wide" data-for="telegram" data-secret="botToken">
+                        <label class="pk-label pk-label--required" for="c-token">Bot-Token</label>
+                        {{template "secret" (dict "ID" "c-token" "Name" "config.botToken" "Mono" true)}}
+                        {{template "err" "config.botToken"}}
+                    </div>
+                    <div class="pk-field pk-form__wide" data-for="telegram">
+                        <label class="pk-label pk-label--required" for="c-chat">Chat-ID</label>
+                        <div class="pk-inputrow"><input class="pk-input pk-mono" id="c-chat" name="config.chatId" autocomplete="off" spellcheck="false"><button type="button" class="pk-btn pk-btn--plain" data-telegram-chats>Chat-ID ermitteln</button></div>
+                        {{template "err" "config.chatId"}}
+                        <div class="pk-stack" data-chat-list hidden></div>
+                    </div>
+                    <div class="pk-field pk-form__wide" data-for="discord slack" data-secret="webhookUrl">
+                        <label class="pk-label pk-label--required" for="c-webhook">Webhook-URL</label>
+                        {{template "secret" (dict "ID" "c-webhook" "Name" "config.webhookUrl" "Mono" true)}}
+                        {{template "err" "config.webhookUrl"}}
+                    </div>
+                    <div class="pk-field" data-for="email">
+                        <label class="pk-label pk-label--required" for="c-host">SMTP-Server</label>
+                        <input class="pk-input pk-mono" id="c-host" name="config.host" autocomplete="off" spellcheck="false" placeholder="smtp.example.com">
+                        {{template "err" "config.host"}}
+                    </div>
+                    <div class="pk-field" data-for="email">
+                        <label class="pk-label" for="c-secure">Verschlüsselung</label>
+                        <select class="pk-input" id="c-secure" name="config.secure"><option value="false">STARTTLS (587)</option><option value="true">SSL/TLS (465)</option></select>
+                    </div>
+                    <div class="pk-field" data-for="email">
+                        <label class="pk-label pk-label--required" for="c-port">Port</label>
+                        <input class="pk-input" id="c-port" name="config.port" type="number" min="1" max="65535">
+                        {{template "err" "config.port"}}
+                    </div>
+                    <div class="pk-field" data-for="email">
+                        <label class="pk-label" for="c-user">Benutzer</label>
+                        <input class="pk-input" id="c-user" name="config.username" autocomplete="off" spellcheck="false" aria-describedby="c-user-help">
+                        <span class="pk-help" id="c-user-help">Optional</span>
+                        {{template "err" "config.username"}}
+                    </div>
+                    <div class="pk-field" data-for="email" data-secret="password">
+                        <label class="pk-label" for="c-password">Passwort</label>
+                        {{template "secret" (dict "ID" "c-password" "Name" "config.password" "Mono" false)}}
+                        {{template "err" "config.password"}}
+                    </div>
+                    <div class="pk-field" data-for="email">
+                        <label class="pk-label pk-label--required" for="c-from">Absender</label>
+                        <input class="pk-input" id="c-from" name="config.from" autocomplete="off" spellcheck="false" placeholder="uptime@example.com">
+                        {{template "err" "config.from"}}
+                    </div>
+                    <div class="pk-field" data-for="email">
+                        <label class="pk-label pk-label--required" for="c-to">Empfänger</label>
+                        <input class="pk-input" id="c-to" name="config.to" autocomplete="off" spellcheck="false" placeholder="it@example.com" aria-describedby="c-to-help">
+                        <span class="pk-help" id="c-to-help">Mehrere mit Komma getrennt</span>
+                        {{template "err" "config.to"}}
+                    </div>
+                </div>
+            </fieldset>
+
+            <fieldset class="pk-group">
+                <legend>Verwendung</legend>
+                <div class="pk-stack">
+                    <label class="pk-check"><input type="checkbox" name="enabled"><span>Kanal aktiv<small>Ausgeschaltete Kanäle erhalten keine Meldungen.</small></span></label>
+                    <label class="pk-check"><input type="checkbox" name="defaultForNewMonitors"><span>Für neue Monitore vorauswählen<small>Neue Monitore melden dann über diesen Kanal, abwählen lässt er sich am Monitor.</small></span></label>
+                </div>
+            </fieldset>
+        </div>
+        <div class="pk-dialog__foot">
+            <button type="button" class="pk-btn pk-btn--plain" data-pk-close>Abbrechen</button>
+            <button type="submit" class="pk-btn" data-channel-save>Speichern</button>
+        </div>
+    </form>
+</dialog>
+{{end}}
+
+{{/* A secret of a channel (site/bausteine/formulare.html, "Gespeichertes Passwort"): stored, it is never
+   shown; "Ändern" opens the field. The API cannot remove a stored secret, so there is no "Entfernen". */}}
+{{define "secret"}}
+<div class="pk-secret" data-state="edit" data-secret-box>
+    <div class="pk-secret__set">
+        <span class="pk-tag pk-tag--green">{{icon "check"}} gesetzt</span>
+        <button type="button" class="pk-link" data-pk-secret="edit">Ändern</button>
+    </div>
+    <div class="pk-secret__edit">
+        <div class="pk-inputwrap">
+            <input class="pk-input{{if .Mono}} pk-mono{{end}}" id="{{.ID}}" name="{{.Name}}" type="password" autocomplete="new-password" spellcheck="false">
+            <button type="button" class="pk-iconbtn" data-pk-password aria-pressed="false" aria-label="Anzeigen">{{icon "eye"}}</button>
+        </div>
+        <button type="button" class="pk-link" data-pk-secret="set" data-secret-keep hidden>Gespeicherten Wert behalten</button>
+    </div>
+</div>
+{{end}}

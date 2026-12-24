@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"math"
 	"net/http"
 	"regexp"
@@ -64,8 +63,8 @@ type Server struct {
 	Pages     *statuspage.Service
 	Passkeys  *passkeys.Service
 	Now       func() int64
-	// Web holds the built interface, nil without one.
-	Web fs.FS
+	// Interface serves the pages and their files (package web); nil answers them with 404.
+	Interface Interface
 
 	// The rest has defaults; tests replace it.
 	Check        checks.Checker
@@ -76,7 +75,12 @@ type Server struct {
 	challenges   *passkeys.Challenges
 	publicOrigin string
 	routes       []route
-	public       map[string]bool
+}
+
+// Interface is the web interface (package web): the pages, read from this API in-process.
+type Interface interface {
+	http.Handler
+	ErrorPage(w http.ResponseWriter, r *http.Request, code int)
 }
 
 // Init fills in the defaults. Call it once before serving.
@@ -102,9 +106,7 @@ func (s *Server) Init() error {
 		s.publicOrigin = u.Origin()
 	}
 	s.routes = append(s.apiRoutes(), s.passkeyRoutes()...)
-	var err error
-	s.public, err = publicAssets(s.Web)
-	return err
+	return nil
 }
 
 type handler func(c *request) error
@@ -198,6 +200,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := &request{server: s, w: w, r: r, url: u, path: routePath(u), header: http.Header{}, limit: maxBody, route: "*"}
+	if s.Interface != nil && isInterface(c.path) && (r.Method == "GET" || r.Method == "HEAD") {
+		// The pages ask this API themselves, each call under the loop lock: not under it here.
+		securityHeaders(w.Header())
+		s.Interface.ServeHTTP(w, r)
+		return
+	}
 	s.Loop.Do(func() { c.run() })
 	for name, values := range c.header {
 		w.Header()[name] = values
@@ -220,16 +228,26 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// securityHeaders are on every answer, the pages' included.
+func securityHeaders(h http.Header) {
+	h.Set("Content-Security-Policy", contentSecurityPolicy)
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "same-origin")
+	h.Set("X-Frame-Options", "DENY")
+}
+
+// isInterface: a page or a file of the web interface, not the API, PK95 Core or the passkey API.
+func isInterface(path string) bool {
+	return !under(path, "/api") && !under(path, "/core") && !isPasskeyPath(path)
+}
+
 // run collects the answer. The headers set here are on every answer, whatever happened before.
 func (c *request) run() {
 	defer func() {
 		if problem := recover(); problem != nil {
 			c.answerError(fmt.Errorf("panic: %v", problem))
 		}
-		c.header.Set("Content-Security-Policy", contentSecurityPolicy)
-		c.header.Set("X-Content-Type-Options", "nosniff")
-		c.header.Set("Referrer-Policy", "same-origin")
-		c.header.Set("X-Frame-Options", "DENY")
+		securityHeaders(c.header)
 		if under(c.path, "/api") && c.header.Get("Cache-Control") == "" {
 			c.header.Set("Cache-Control", "no-store")
 		}
@@ -291,7 +309,7 @@ func (c *request) serve() error {
 		c.header.Set("Cache-Control", "no-store")
 		return c.dispatch(fail(404, "Diese Route gibt es nicht"))
 	}
-	return c.serveInterface()
+	return c.text(404, "Nicht gefunden")
 }
 
 const (
@@ -484,16 +502,22 @@ func (s *Server) PublicHandler() http.Handler {
 }
 
 var (
-	// The addresses of the status page in web/src/main.tsx, limited to the characters of a slug.
+	// The addresses of the public status page, limited to the characters of a slug.
 	publicPage = regexp.MustCompile(`^/status(?:/[A-Za-z0-9-]{1,60})?/?$`)
 	publicAPI  = regexp.MustCompile(`^/api/public/status(?:/[A-Za-z0-9-]{1,60})?$`)
 )
 
 func (s *Server) isPublic(path string) bool {
-	switch path {
-	// Files from web/public that the page loads: the theme script and the logo of the PK95 UI kit.
-	case "/favicon.svg", "/ui/theme.js", "/ui/logos/uptime.svg":
+	return publicPage.MatchString(path) || publicAPI.MatchString(path) || isPublicFile(path)
+}
+
+// isPublicFile: what the public page loads, the files of PK95 Design and its own, never uptime.js.
+func isPublicFile(path string) bool {
+	switch {
+	case path == "/favicon.svg", path == "/static/uptime.css":
+		return true
+	case strings.HasPrefix(path, "/ui/") && !strings.Contains(path, ".."):
 		return true
 	}
-	return publicPage.MatchString(path) || publicAPI.MatchString(path) || s.public[path]
+	return false
 }
