@@ -25,7 +25,7 @@
     {{- template "head" .Version}}
     <script src="/static/uptime.js?v={{.Version}}" defer></script>
     <meta name="csrf-token" content="{{.CSRF}}">
-    <title>{{.Title}} · PK95 Uptime</title>
+    <title>PK95 Uptime - {{.Title}}</title>
 </head>
 
 <body class="pk">
@@ -280,7 +280,7 @@
     {{- template "head" .Version}}
     <script src="/static/uptime.js?v={{.Version}}" defer></script>
     <meta name="csrf-token" content="{{.CSRF}}">
-    <title>{{if .Setup}}Einrichtung{{else}}Anmeldung{{end}} · PK95 Uptime</title>
+    <title>PK95 Uptime - {{if .Setup}}Einrichtung{{else}}Anmeldung{{end}}</title>
 </head>
 
 <body class="pk">
@@ -341,7 +341,7 @@
 
 <head>
     {{- template "head" .Version}}
-    <title>{{.Title}} · PK95 Uptime</title>
+    <title>PK95 Uptime - {{.Title}}</title>
 </head>
 
 <body class="pk">
