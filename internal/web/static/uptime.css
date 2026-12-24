@@ -11,15 +11,25 @@
 .up-w40 { width: 40%; }
 .up-lines { white-space: pre-line; }
 
-/* The dialog foot: "Testen" left, cancel and save right */
+/* The dialog foot: "Testen" left, cancel and save right; on a phone "Testen" in a row of its own */
 .up-grow { flex: 1; }
+@media (max-width: 480px) {
+  .pk-dialog__foot:has(.up-grow) { flex-wrap: wrap; justify-content: flex-end; }
+  .pk-dialog__foot:has(.up-grow) > :first-child { margin-right: auto; }
+  .pk-dialog__foot .up-grow { flex: 1 0 100%; height: 0; }
+}
 
 /* Filter bar above the group tables, which have no panel head of their own when there are no groups */
 .up-filters { justify-content: flex-end; }
+@media (max-width: 480px) { .up-filters { flex-direction: column; align-items: stretch; } .up-filters > * { max-width: none; } }
 
 /* The 24-hour bars in a table cell: room for 48 places (missing block: Verlauf in einer Tabellenzelle) */
 .up-barcell { width: 220px; min-width: 150px; }
+/* The bars fill their row, so the first stands above "Vor …" and the last above "Heute"; 90 of them
+   fit a phone (missing block: pk-history that fills its row) */
 .up-history { width: 100%; }
+.up-history > span { min-width: 1px; max-width: none; }
+@media (max-width: 640px) { .up-history { gap: 1px; } }
 
 /* Under a history: oldest left, newest right */
 .up-scale { display: flex; justify-content: space-between; gap: var(--pk-space-3); margin-top: 4px; }

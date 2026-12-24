@@ -26,7 +26,7 @@
                     {{- range $d.Pages}}
                     {{- $title := .Title}}{{if not $title}}{{$title = "Ohne Titel"}}{{end}}
                     <tr data-status-page="{{.ID}}"{{if not .Enabled}} class="pk-table__off"{{end}}>
-                        <td class="pk-break" data-value="{{lower $title}}"><a href="/status-pages/{{path .ID}}">{{$title}}</a>{{if .Description}}<small>{{.Description}}</small>{{end}}</td>
+                        <td class="pk-break--any" data-value="{{lower $title}}"><a href="/status-pages/{{path .ID}}">{{$title}}</a>{{if .Description}}<small>{{.Description}}</small>{{end}}</td>
                         <td data-label="Adresse" class="pk-mono pk-break--any" data-value="{{.Slug}}">{{if .Enabled}}<a href="/status/{{path .Slug}}" target="_blank" rel="noopener">/status/{{.Slug}}</a>{{else}}/status/{{.Slug}}{{end}}</td>
                         <td data-label="Zustand">{{if .Enabled}}<span class="pk-badge pk-badge--green">Öffentlich</span>{{else}}<span class="pk-badge">Aus</span><small>Besucher sehen nur einen Hinweis.</small>{{end}}</td>
                         <td data-label="Monitore" class="pk-table__num" data-value="{{len .Monitors}}">{{len .Monitors}}</td>

@@ -205,6 +205,8 @@
         const active = document.activeElement;
         const id = active && now.contains(active) ? active.id : '';
         const sel = id && 'selectionStart' in active ? [active.selectionStart, active.selectionEnd] : null;
+        // what was typed meanwhile wins over the value the server rendered (the search while it loads)
+        const typed = id && active.matches('input:not([type="checkbox"]):not([type="radio"]), textarea') ? active.value : null;
         // unsaved forms move into the new page as they are (values, errors, listeners)
         const keep = $$('form[data-dirty]', now).map((f) => [formKey(f), f]).filter(([k]) => k);
         document.title = doc.title;
@@ -218,6 +220,7 @@
         if (id) {
             const el = document.getElementById(id);
             if (el) {
+                if (typed !== null && 'value' in el) el.value = typed;
                 el.focus();
                 if (sel) try { el.setSelectionRange(...sel); } catch { /* not a text field */ }
             }
@@ -607,6 +610,8 @@
             if (err) err.dataset.error = 'monitors.' + i + '.publicName';
         });
         $('[data-entries-empty]', form).hidden = items.length > 0;
+        const picker = $('[data-entry-picker]', form);
+        if (picker) picker.hidden = $('[data-entry-pick]', form).options.length === 0;
         const hint = $('[data-range-help]', form);
         if (hint) hint.textContent = (rangeHints[form.elements.range.value] || '') + ' Darunter steht die Verfügbarkeit über den ganzen Zeitraum.';
     }
@@ -648,6 +653,8 @@
             const option = document.createElement('option');
             option.value = li.dataset.entry;
             option.textContent = $('b', li).textContent;
+            option.dataset.type = $('small > span', li)?.textContent || $('small', li)?.firstChild?.textContent?.replace(/ · $/, '') || '';
+            option.dataset.target = $('small .pk-mono', li)?.textContent || '';
             pick.append(option);
             pick.dispatchEvent(new Event('pk-sync'));
         }

@@ -46,7 +46,7 @@
     <section class="pk-panel pk-panel--flush" data-group="{{$g.Name}}">
         {{- if $d.HasGroups}}
         <div class="pk-panel__head">
-            <h2 class="pk-panel__title">{{if $g.Name}}{{$g.Name}}{{else}}Ohne Gruppe{{end}} <span class="pk-muted pk-small">{{len $g.Rows}}</span>
+            <h2 class="pk-panel__title pk-break--any">{{if $g.Name}}{{$g.Name}}{{else}}Ohne Gruppe{{end}} <span class="pk-muted pk-small">{{len $g.Rows}}</span>
                 {{- if $g.Down}} <span class="pk-badge pk-badge--red">{{if eq $g.Down 1}}1 Ausfall{{else}}{{$g.Down}} Ausfälle{{end}}</span>{{end}}
                 {{- if $g.Warn}} <span class="pk-badge pk-badge--yellow">{{if eq $g.Warn 1}}1 Warnung{{else}}{{$g.Warn}} Warnungen{{end}}</span>{{end}}</h2>
             {{- if $g.Name}}
@@ -67,7 +67,7 @@
                 <tbody>
                     {{- range $g.Rows}}
                     <tr data-monitor="{{.ID}}"{{if eq .Status "paused"}} class="pk-table__off"{{end}}>
-                        <td class="pk-break" data-value="{{lower .Name}}"><a href="/monitors/{{path .ID}}">{{.Name}}</a><small class="pk-break--any">{{typeLabel .Type}} · {{.Target}}</small><small class="pk-alt-800">{{percent .Uptime24h}} verfügbar · {{latency .LastLatencyMs}}</small></td>
+                        <td class="pk-break--any" data-value="{{lower .Name}}"><a href="/monitors/{{path .ID}}">{{.Name}}</a><small class="pk-break--any">{{typeLabel .Type}} · {{.Target}}</small><small class="pk-alt-800">{{percent .Uptime24h}} verfügbar · {{latency .LastLatencyMs}}</small></td>
                         <td data-label="Status" data-value="{{.Status}}">{{badge .Status}}{{if and .Retrying (ne .Status "down")}}<small>{{.Retrying}}. Fehlversuch</small>{{end}}</td>
                         <td data-label="24 Stunden" class="pk-col-1280 up-barcell">{{template "history" (dict "Cells" .Bars "Label" .BarsLabel)}}</td>
                         <td data-label="Verfügbarkeit" class="pk-table__num pk-col-800" data-value="{{pct .Uptime24h}}"><span data-pk-tip="Verfügbarkeit 24 h" tabindex="0">{{percent .Uptime24h}}</span></td>

@@ -6,7 +6,7 @@
 <div class="pk-stack" data-page data-live data-monitor-page="{{$m.ID}}">
     <a class="pk-link up-back" href="/">{{icon "back"}} Monitore</a>
     <div class="pk-pagehead">
-        <div><h1 class="pk-break">{{$m.Name}}</h1><p>{{badge $m.Status}} <span class="pk-break--any">{{$d.Type}} · <span class="pk-mono">{{$m.Target}}</span></span></p></div>
+        <div><h1 class="pk-break--any">{{$m.Name}}</h1><p>{{badge $m.Status}} <span class="pk-break--any">{{$d.Type}} · <span class="pk-mono">{{$m.Target}}</span></span></p></div>
         <div class="pk-actions">
             {{- if and (ne $m.Type "push") (ne $m.Status "paused")}}
             <button type="button" class="pk-btn pk-btn--plain" data-monitor-check="{{$m.ID}}" data-name="{{$m.Name}}">{{icon "refresh"}} Jetzt prüfen</button>
