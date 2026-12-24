@@ -250,22 +250,62 @@
             swap();
         }, 800);
     }
+    // The browser keeps at most six connections per address. A page that was left or has been in the
+    // background for a while closes its stream, so that other windows still load.
+    let left = false;
+    let retryTimer = null;
+    let hiddenTimer = null;
+    const hiddenGrace = 30_000;
     function live() {
-        if (source || !$('[data-live]') || !window.EventSource) return;
-        source = new EventSource('/api/events');
-        source.addEventListener('monitor', refreshSoon);
-        source.addEventListener('deleted', refreshSoon);
-        source.onerror = () => {
+        if (source || left || document.hidden || !$('[data-live]') || !window.EventSource) return;
+        const own = new EventSource('/api/events');
+        source = own;
+        own.addEventListener('monitor', refreshSoon);
+        own.addEventListener('deleted', refreshSoon);
+        own.onerror = () => {
+            if (source !== own) return; // closed by us meanwhile
             ui().checkConnection();
-            if (source.readyState === EventSource.CLOSED) {
+            if (own.readyState === EventSource.CLOSED) {
                 source = null;
-                setTimeout(live, 5000);
+                clearTimeout(retryTimer);
+                retryTimer = setTimeout(live, 5000); // live() opens nothing on a left or hidden page
             }
         };
     }
+    function quiet() {
+        clearTimeout(retryTimer);
+        if (!source) return;
+        const old = source;
+        source = null;
+        old.close();
+    }
+    window.addEventListener('pagehide', () => { left = true; clearTimeout(hiddenTimer); quiet(); });
+    // A navigation asks for the next page before pagehide: with six windows that request would wait
+    // for a connection this page holds. So the stream closes already here, and opens again if the
+    // page stays after all (a cancelled navigation, the question about unsaved input).
+    window.addEventListener('beforeunload', () => {
+        quiet();
+        setTimeout(() => { if (!left) live(); }, 3000);
+    });
+    window.addEventListener('pageshow', (e) => {
+        if (!e.persisted) return; // back from the cache of the browser: the page may be old
+        left = false;
+        live();
+        refreshSoon();
+    });
     // as a fallback the page refreshes itself every minute, also when the stream is quiet
-    setInterval(() => { if ($('[data-live]')) refreshSoon(); }, 60_000);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden && stale) refreshSoon(); });
+    setInterval(() => { if ($('[data-live]') && !document.hidden) refreshSoon(); }, 60_000);
+    document.addEventListener('visibilitychange', () => {
+        clearTimeout(hiddenTimer);
+        if (document.hidden) {
+            hiddenTimer = setTimeout(quiet, hiddenGrace);
+            return;
+        }
+        if (left) return;
+        const wasClosed = !source;
+        live();
+        if (wasClosed || stale) refreshSoon();
+    });
     document.addEventListener('pk-online', () => { if (!pageBusy()) swap(); });
     window.addEventListener('popstate', () => swap());
 
