@@ -1,26 +1,16 @@
-# Stage 1: the web interface. Both build stages run on the platform of the builder.
-FROM --platform=$BUILDPLATFORM node:26-slim AS web
-WORKDIR /src
-COPY package.json package-lock.json tsconfig.json ./
-RUN npm ci
-COPY shared ./shared
-COPY web ./web
-RUN npm run build
-
-# Stage 2: the program, with the interface embedded. Pure Go (modernc.org/sqlite), so it is static
-# and cross-compiles without cgo.
+# Stage 1: the program, with the interface (internal/web) embedded. Pure Go (modernc.org/sqlite), so it
+# is static and cross-compiles without cgo.
 FROM --platform=$BUILDPLATFORM golang:1.26.12-trixie AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
-COPY main.go package.json ./
+COPY main.go ./
 COPY internal ./internal
-COPY --from=web /src/dist ./dist
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags "-s -w" -o /out/pk95uptime .
 
-# Stage 3: the image that runs.
+# Stage 2: the image that runs.
 FROM debian:trixie-slim
 # The data of versions up to 1.8 belongs to uid and gid 1000, so the user keeps these numbers.
 RUN apt-get update \
@@ -32,7 +22,7 @@ RUN apt-get update \
 COPY --from=build /out/pk95uptime /usr/local/bin/pk95uptime
 
 # The release version (from the tag v1.2.3, see .github/workflows/image.yml). The app reports it
-# to PK95 Core in /core/manifest and /core/health; empty means the version in package.json.
+# to PK95 Core in /core/manifest and /core/health; empty means the release in main.go.
 ARG VERSION=""
 LABEL org.opencontainers.image.version=$VERSION
 ENV APP_VERSION=$VERSION \

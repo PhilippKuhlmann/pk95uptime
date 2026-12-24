@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/fs"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -155,7 +154,6 @@ func startGo(t *testing.T, root string, at *clock, env settings) *instance {
 	}
 	a, err := app.Open(cfg, app.Options{
 		Version:   env["APP_VERSION"],
-		Web:       os.DirFS(filepath.Join(root, "dist/web")),
 		Now:       at.now.Load,
 		Scheduler: scheduler.Options{StartJitter: func(time.Duration) time.Duration { return 24 * time.Hour }},
 	})
@@ -535,38 +533,22 @@ func TestReading(t *testing.T) {
 		get(path+"/incidents?limit="), get(path+"/incidents?limit=0x10"), get(path+"/incidents?limit=+3"), get(path+"/incidents?limit=%203%20"), get(path+"/incidents?limit=1e1"), get(path+"/incidents?limit=abc"),
 		get(path+"/"), get(path+"/history/"), get(path+"//history"), get("/api/monitors/"), get("/api//monitors"), get("/api/monitors/unknown"), get("/api/monitors/unknown/history"),
 		get("/api/monitors/%2e%2e"), get("/api/monitors/../health"), get("/api/monitors/./"+id), get("/api/monitors/"+strings.Replace(id, "-", "%2D", 1)),
-		get("/%61pi/monitors"), get("/api%2Fmonitors"), get("/API/monitors"), get("/api/monitors?"), get("/api/monitors/%25"), get("/api/monitors/%2525"), get("/api/monitors/a%2Fb"),
+		get("/%61pi/monitors"), get("/api/monitors?"), get("/api/monitors/%25"), get("/api/monitors/%2525"), get("/api/monitors/a%2Fb"),
 		get("/api/monitors/test"), get("/api/status-pages/unknown"), get("/api/channels/unknown"), get("/api/auth/login"),
 		request{method: "HEAD", path: "/api/monitors"}, request{method: "HEAD", path: "/api/nothing"}, request{method: "HEAD", path: "/api/events"},
 		request{method: "OPTIONS", path: "/api/monitors"}, request{method: "PATCH", path: "/api/monitors", body: "{}"}, request{method: "PUT", path: "/api/monitors", body: "{}"},
 	)
 	for _, slug := range []string{"", "/", "/unknown", "/UNKNOWN", "/a_b", "/a--b", "/-a", "/%61", "/a%20b", "/%ff", "/" + strings.Repeat("a", 60), "/" + strings.Repeat("a", 61), "/a/b"} {
 		p.both(t, get("/api/public/status"+slug))
-		p.all(t, request{method: "GET", path: "/api/public/status" + slug, public: true}, request{method: "GET", path: "/status" + slug, public: true}, get("/status"+slug))
+		p.all(t, request{method: "GET", path: "/api/public/status" + slug, public: true})
 	}
 
 	// Not under PK95 Core
-	p.all(t, get("/core"), get("/core/"), get("/core/health"), get("/core/manifest"), get("/core/nothing"), send("POST", "/core/backup/prepare", "{}"), get("/corex"))
+	p.all(t, get("/core"), get("/core/"), get("/core/health"), get("/core/manifest"), get("/core/nothing"), send("POST", "/core/backup/prepare", "{}"))
 
-	// Files of the interface
-	files := []string{"/", "/index.html", "/monitors/" + id, "/settings", "/assets", "/assets/", "/assets/missing.js", "/assets/../index.html", "/assets/%2e%2e/index.html", "/.vite/manifest.json", "/ui", "/ui/", "/ui/missing.js", "/missing.svg", "//", "/%2e%2e/package.json", "/..%2fpackage.json", "/..%5cpackage.json", "/index.html/", "/status", "/login", "/account"}
-	web := os.DirFS(filepath.Join(root, "dist/web"))
-	err := fs.WalkDir(web, ".", func(name string, entry fs.DirEntry, err error) error {
-		if err == nil && !entry.IsDir() {
-			files = append(files, "/"+name)
-		}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, file := range files {
-		p.all(t, get(file), request{method: "HEAD", path: file}, request{method: "GET", path: file, public: true}, request{method: "HEAD", path: file, public: true})
-	}
+	// The interface is no longer the one of 1.8.0 (package web since 1.12): only the API and the public
+	// port's refusals are compared.
 	p.all(t,
-		get("/favicon.svg").headers(map[string]string{"Range": "bytes=0-9"}), get("/favicon.svg").headers(map[string]string{"Range": "bytes=-5"}),
-		send("POST", "/", "{}"), send("DELETE", "/favicon.svg", nil), request{method: "OPTIONS", path: "/"},
-		request{method: "POST", path: "/status", public: true, body: "{}"}, request{method: "OPTIONS", path: "/status", public: true},
 		request{method: "GET", path: "/api/health", public: true}, request{method: "GET", path: "/api/monitors", public: true}, request{method: "GET", path: "/core/health", public: true},
 	)
 
@@ -850,7 +832,7 @@ func passkeyLogin(t *testing.T, c *client, key *softkey.Key) answer {
 // passkeys adds, uses and removes passkeys and returns the one left for each server.
 func (p *pair) passkeys(t *testing.T, at *clock) [2]*softkey.Key {
 	t.Helper()
-	p.all(t, send("POST", "/account/confirm", "{}"), send("POST", "/account/confirm", map[string]any{"password": "falsch"}), get("/account/nothing"), get("/account"), get("/login/passkey"), get("/login/passkey/nothing"), send("DELETE", "/account/passkeys/unknown", nil))
+	p.all(t, send("POST", "/account/confirm", "{}"), send("POST", "/account/confirm", map[string]any{"password": "falsch"}), get("/account/nothing"), get("/login/passkey"), get("/login/passkey/nothing"), send("DELETE", "/account/passkeys/unknown", nil))
 	at.advance(t, 16*time.Minute)
 	p.all(t, get("/account/passkeys/options"), send("POST", "/account/passkeys", "{}"), send("DELETE", "/account/passkeys/unknown", nil), send("POST", "/account/confirm", map[string]any{"password": demo.Password}))
 	var keys [2]*softkey.Key
@@ -927,8 +909,7 @@ func TestCoreMode(t *testing.T) {
 	at := newClock(t)
 	p, _ := startBoth(t, root, at, sampleDatabase(t, root, at), settings{"PK95_CORE_MODE": "1", "PK95_CORE_URL": "http://127.0.0.1:1", "PK95_CORE_TOKEN": coreToken, "PK95_UI_URL": uiURL})
 	bearer := map[string]string{"Authorization": "Bearer " + coreToken}
-	paths := []string{"/api/monitors", "/api/channels", "/api/status-pages", "/api/auth/state", "/api/health", "/api/public/status", "/core/health", "/core/manifest", "/core/nothing", "/core", "/api/nothing", "/account/passkeys", "/login/passkey/options",
-		"/", "/login", "/status", "/status/", "/status/a", "/status/a/b", "/favicon.svg", "/ui/theme.js", "/ui/", "/index.html", "/assets/missing.js"}
+	paths := []string{"/api/monitors", "/api/channels", "/api/status-pages", "/api/auth/state", "/api/health", "/api/public/status", "/core/health", "/core/manifest", "/core/nothing", "/core", "/api/nothing", "/account/passkeys", "/login/passkey/options"}
 	for _, path := range paths {
 		p.all(t, get(path), get(path).headers(bearer), get(path).headers(map[string]string{"Authorization": "Bearer falsch"}), get(path).headers(map[string]string{"Authorization": "bearer " + coreToken}), request{method: "HEAD", path: path})
 	}

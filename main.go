@@ -5,11 +5,8 @@ package main
 
 import (
 	"context"
-	"embed"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -25,16 +22,11 @@ import (
 	"pk95uptime/internal/log"
 )
 
-// version can be set when building: -ldflags "-X main.version=1.2.3".
+// release is the version of this source. The image sets the one of its tag (APP_VERSION), a build can
+// set it with -ldflags "-X main.version=1.2.3".
+const release = "1.12.0"
+
 var version string
-
-//go:embed package.json
-var packageJSON []byte
-
-// dist holds the built interface ("npm run build"), or only .gitkeep.
-//
-//go:embed all:dist
-var dist embed.FS
 
 const (
 	forceExit         = 15 * time.Second
@@ -43,28 +35,14 @@ const (
 )
 
 // appVersion is what Core shows and compares: APP_VERSION from the image (set from the release tag at
-// build time), otherwise the one of the build, otherwise the one in package.json.
-func appVersion() (string, error) {
+// build time), otherwise the one of the build, otherwise the release of this source.
+func appVersion() string {
 	for _, candidate := range []string{os.Getenv("APP_VERSION"), version} {
 		if candidate = strings.TrimPrefix(strings.TrimSpace(candidate), "v"); candidate != "" {
-			return candidate, nil
+			return candidate
 		}
 	}
-	var manifest struct{ Version string }
-	err := json.Unmarshal(packageJSON, &manifest)
-	return manifest.Version, err
-}
-
-// webRoot is the built interface, nil without one.
-func webRoot() (fs.FS, error) {
-	web, err := fs.Sub(dist, "dist/web")
-	if err != nil {
-		return nil, err
-	}
-	if _, err := fs.Stat(web, "index.html"); errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	return web, nil
+	return release
 }
 
 func main() {
@@ -101,31 +79,20 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	number, err := appVersion()
+	a, err := app.Open(cfg, app.Options{Version: appVersion()})
 	if err != nil {
 		return err
 	}
-	web, err := webRoot()
-	if err != nil {
-		return err
-	}
-	a, err := app.Open(cfg, app.Options{Version: number, Web: web})
-	if err != nil {
-		return err
-	}
-	err = serve(cfg, a, web != nil)
+	err = serve(cfg, a)
 	if closing := a.Close(); err == nil {
 		err = closing
 	}
 	return err
 }
 
-func serve(cfg *config.Config, a *app.App, hasWeb bool) error {
+func serve(cfg *config.Config, a *app.App) error {
 	if cfg.Demo {
 		log.Info("Demo-Modus: Beispieldaten, keine echten Prüfungen und Benachrichtigungen. Anmeldung: " + demo.Username + " / " + demo.Password)
-	}
-	if !hasWeb {
-		log.Warn(`dist/web fehlt: Nur die API ist verfügbar. Mit "npm run build" entsteht die Oberfläche.`)
 	}
 	if cfg.Core != nil {
 		// Under PK95 Core there is no own login: Core manages this instance with its service token.

@@ -1,0 +1,427 @@
+{{/*
+    The frame of every page and the blocks they share, made of the PK95 Design blocks
+    (site/bausteine). The behaviour is pk95-ui.js; what only Uptime does is static/uptime.js
+    (plain JS on data-* attributes).
+*/}}
+
+{{define "head"}}
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="/ui/logos/uptime.svg?v={{.}}" type="image/svg+xml">
+    <script src="/ui/theme.js?v={{.}}"></script>
+    {{- /* pk95-ui.css @imports these three without a version; linked directly, an update never shows old styles */}}
+    <link rel="stylesheet" href="/ui/fonts.css?v={{.}}">
+    <link rel="stylesheet" href="/ui/tokens.css?v={{.}}">
+    <link rel="stylesheet" href="/ui/components.css?v={{.}}">
+    <link rel="stylesheet" href="/static/uptime.css?v={{.}}">
+    <script src="/ui/pk95-ui.js?v={{.}}" defer></script>
+{{- end}}
+
+{{/* The frame of the signed-in pages (site/bausteine/navigation.html): top bar, sidebar, main. */}}
+{{define "layout"}}<!DOCTYPE html>
+<html lang="de">
+
+<head>
+    {{- template "head" .Version}}
+    <script src="/static/uptime.js?v={{.Version}}" defer></script>
+    <meta name="csrf-token" content="{{.CSRF}}">
+    <title>{{.Title}} · PK95 Uptime</title>
+</head>
+
+<body class="pk">
+    <header class="pk-topbar">
+        <div>
+            <button type="button" class="pk-iconbtn pk-iconbtn--bar" data-pk-menu aria-label="Menü ein- oder ausblenden" data-pk-tip="Menü">{{icon "menu"}}</button>
+            <a class="pk-brand" href="/"><img src="/ui/logos/uptime.svg?v={{.Version}}" alt=""><span>PK95 Uptime</span></a>
+        </div>
+        <div>
+            <button type="button" class="pk-iconbtn pk-iconbtn--bar" data-pk-theme data-pk-tip="Hell oder dunkel" aria-label="Zwischen hell und dunkel wechseln">{{icon "moon"}}{{icon "sun"}}</button>
+            <details class="pk-menu">
+                <summary class="pk-user" aria-label="Benutzermenü"><span class="pk-avatar">{{.Initials}}</span><span class="pk-only-large">{{.User}}</span></summary>
+                <div class="pk-menu__box">
+                    <p>Angemeldet als <b>{{.User}}</b></p>
+                    <a href="/account">{{icon "key"}} Passkeys</a>
+                    <a href="/settings">{{icon "cog"}} Einstellungen</a>
+                    <hr>
+                    <button type="button" class="red" data-logout>{{icon "logout"}} Abmelden</button>
+                </div>
+            </details>
+        </div>
+    </header>
+    <div class="pk-frame">
+        <nav class="pk-sidebar" aria-label="Seitenleiste">
+            <ul class="pk-nav">
+                {{- range .Nav}}
+                <li><a href="{{.Path}}"{{if eq .Key $.Active}} aria-current="page"{{end}}>{{icon .Icon}}<span>{{.Label}}</span></a></li>
+                {{- end}}
+            </ul>
+            <div class="pk-sidebar__foot">PK95 Uptime {{.Version}}</div>
+        </nav>
+        <div class="pk-scrim"></div>
+        <main class="pk-main">
+            {{- if .Demo}}
+            <div class="pk-note pk-note--slim" role="note" data-demo-banner>{{icon "info"}}<div><b>Demo:</b> Alle Daten sind Beispieldaten. Du kannst alles ansehen, Speichern und Ändern ist gesperrt.</div></div>
+            {{- end}}
+            {{template "content" .}}
+        </main>
+    </div>
+</body>
+
+</html>
+{{end}}
+
+{{/* the error of a field, filled by uptime.js from the "fields" of a refused save: the field's name */}}
+{{define "err"}}<span class="pk-error" data-error="{{.}}" hidden></span>{{end}}
+
+{{/* the block "Verlauf" (site/bausteine/diagramme.html): dict "Cells" "Label" */}}
+{{define "history"}}<div class="pk-history up-history" role="img" aria-label="{{.Label}}">{{range .Cells}}<span class="{{.Class}}" data-pk-tip="{{.Tip}}"></span>{{end}}</div>{{end}}
+
+{{/*
+    The dialog for a monitor: new, edit and "Testen". The fields carry the paths of the API
+    (config.url …), so a refused save puts its message at the field. data-for: the kinds a field
+    belongs to. uptime.js fills it (monitor dialog). monitorForm.
+*/}}
+{{define "monitor-dialog"}}
+<dialog class="pk-dialog pk-dialog--wide" id="monitor-dialog" aria-labelledby="monitor-dialog-title">
+    <div class="pk-dialog__head">
+        <h2 class="pk-dialog__title" id="monitor-dialog-title">Neuer Monitor</h2>
+        <button type="button" class="pk-iconbtn" data-pk-close aria-label="Schließen">{{icon "x"}}</button>
+    </div>
+    <form novalidate data-monitor-form>
+        <div class="pk-dialog__body pk-stack">
+            <div class="pk-note pk-note--red" role="alert" data-general hidden><div></div></div>
+            <div class="pk-form">
+                <div class="pk-field">
+                    <label class="pk-label pk-label--required" for="m-name">Name</label>
+                    <input class="pk-input" id="m-name" name="name" maxlength="100" required autocomplete="off">
+                    {{template "err" "name"}}
+                </div>
+                <div class="pk-field">
+                    <label class="pk-label" for="m-group">Gruppe</label>
+                    <input class="pk-input" id="m-group" name="group" maxlength="60" autocomplete="off" list="m-groups" aria-describedby="m-group-help">
+                    <datalist id="m-groups">{{range .Groups}}<option value="{{.}}"></option>{{end}}</datalist>
+                    <span class="pk-help" id="m-group-help">Leer = ohne Gruppe</span>
+                    {{template "err" "group"}}
+                </div>
+                <div class="pk-field">
+                    <label class="pk-label" for="m-type">Typ</label>
+                    <select class="pk-input" id="m-type" name="config.type">
+                        {{- range .Types}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
+                    </select>
+                    <span class="pk-help" data-type-fixed hidden>Lässt sich nach dem Anlegen nicht mehr ändern.</span>
+                    {{template "err" "config.type"}}
+                </div>
+            </div>
+
+            <fieldset class="pk-group">
+                <legend>Ziel</legend>
+                <div class="pk-form">
+                    <div class="pk-field pk-form__wide" data-for="http">
+                        <label class="pk-label pk-label--required" for="m-url">URL</label>
+                        <input class="pk-input pk-mono" id="m-url" name="config.url" inputmode="url" placeholder="https://example.com" autocomplete="off" spellcheck="false">
+                        {{template "err" "config.url"}}
+                    </div>
+                    <div class="pk-field" data-for="http">
+                        <label class="pk-label" for="m-method">Methode</label>
+                        <select class="pk-input" id="m-method" name="config.method"><option>GET</option><option>HEAD</option></select>
+                        {{template "err" "config.method"}}
+                    </div>
+                    <div class="pk-field" data-for="http">
+                        <label class="pk-label" for="m-accepted">Erwartete Statuscodes</label>
+                        <input class="pk-input pk-mono" id="m-accepted" name="config.acceptedStatus" autocomplete="off" aria-describedby="m-accepted-help">
+                        <span class="pk-help" id="m-accepted-help">z. B. 200-299,301</span>
+                        {{template "err" "config.acceptedStatus"}}
+                    </div>
+                    <div class="pk-field" data-for="http">
+                        <label class="pk-label" for="m-keyword">Suchwort</label>
+                        <input class="pk-input" id="m-keyword" name="config.keyword" autocomplete="off" aria-describedby="m-keyword-help">
+                        <span class="pk-help" id="m-keyword-help" data-keyword-help>Optional: muss in der Antwort vorkommen</span>
+                        {{template "err" "config.keyword"}}
+                    </div>
+                    <div class="pk-field" data-for="http">
+                        <label class="pk-label" for="m-certwarn">Zertifikatswarnung (Tage)</label>
+                        <input class="pk-input" id="m-certwarn" name="config.certWarnDays" type="number" min="0" max="365" aria-describedby="m-certwarn-help">
+                        <span class="pk-help" id="m-certwarn-help">0 = aus</span>
+                        {{template "err" "config.certWarnDays"}}
+                    </div>
+                    <div class="pk-stack pk-form__wide" data-for="http">
+                        <label class="pk-check"><input type="checkbox" name="config.followRedirects"><span>Weiterleitungen folgen</span></label>
+                        <label class="pk-check"><input type="checkbox" name="config.keywordInverted"><span>Suchwort darf NICHT vorkommen</span></label>
+                        <label class="pk-check"><input type="checkbox" name="config.ignoreTlsErrors"><span>Ungültige Zertifikate akzeptieren<small>Das Ablaufdatum wird trotzdem gelesen und gemeldet.</small></span></label>
+                    </div>
+
+                    <div class="pk-field" data-for="tcp ping dns certificate">
+                        <label class="pk-label pk-label--required" for="m-host">Host</label>
+                        <input class="pk-input pk-mono" id="m-host" name="config.host" inputmode="url" placeholder="example.com" autocomplete="off" spellcheck="false">
+                        {{template "err" "config.host"}}
+                    </div>
+                    <div class="pk-field" data-for="tcp certificate">
+                        <label class="pk-label pk-label--required" for="m-port">Port</label>
+                        <input class="pk-input" id="m-port" name="config.port" type="number" min="1" max="65535">
+                        {{template "err" "config.port"}}
+                    </div>
+                    <div class="pk-field" data-for="certificate">
+                        <label class="pk-label" for="m-warndays">Warnen ab (Tage)</label>
+                        <input class="pk-input" id="m-warndays" name="config.warnDays" type="number" min="1" max="365">
+                        {{template "err" "config.warnDays"}}
+                    </div>
+                    <div class="pk-field" data-for="dns">
+                        <label class="pk-label" for="m-record">Eintragstyp</label>
+                        <select class="pk-input" id="m-record" name="config.recordType"><option>A</option><option>AAAA</option><option>CNAME</option><option>MX</option><option>TXT</option><option>NS</option></select>
+                        {{template "err" "config.recordType"}}
+                    </div>
+                    <div class="pk-field" data-for="dns">
+                        <label class="pk-label" for="m-expected">Erwarteter Wert</label>
+                        <input class="pk-input pk-mono" id="m-expected" name="config.expected" autocomplete="off" spellcheck="false" aria-describedby="m-expected-help">
+                        <span class="pk-help" id="m-expected-help">Optional</span>
+                        {{template "err" "config.expected"}}
+                    </div>
+                    <div class="pk-field" data-for="dns">
+                        <label class="pk-label" for="m-resolver">Resolver</label>
+                        <input class="pk-input pk-mono" id="m-resolver" name="config.resolver" autocomplete="off" spellcheck="false" placeholder="192.0.2.53" aria-describedby="m-resolver-help">
+                        <span class="pk-help" id="m-resolver-help">Optional, IP-Adresse</span>
+                        {{template "err" "config.resolver"}}
+                    </div>
+                    <div class="pk-field pk-form__wide" data-for="push">
+                        <label class="pk-label" for="m-grace">Kulanzzeit (Sekunden)</label>
+                        <input class="pk-input" id="m-grace" name="config.graceSeconds" type="number" min="0" max="86400" aria-describedby="m-grace-help">
+                        <span class="pk-help" id="m-grace-help">Zusätzlich zum Intervall, bevor der Monitor als ausgefallen gilt. Die Push-URL steht nach dem Speichern in den Details.</span>
+                        {{template "err" "config.graceSeconds"}}
+                    </div>
+                </div>
+            </fieldset>
+
+            <fieldset class="pk-group">
+                <legend>Prüfung</legend>
+                <div class="pk-grid pk-grid--xs">
+                    <div class="pk-field">
+                        <label class="pk-label" for="m-interval">Intervall (s)</label>
+                        <input class="pk-input" id="m-interval" name="intervalSeconds" type="number" min="20" max="86400">
+                        {{template "err" "intervalSeconds"}}
+                    </div>
+                    <div class="pk-field" data-for="http tcp ping dns certificate">
+                        <label class="pk-label" for="m-timeout">Zeitlimit (s)</label>
+                        <input class="pk-input" id="m-timeout" name="timeoutSeconds" type="number" min="1" max="60">
+                        {{template "err" "timeoutSeconds"}}
+                    </div>
+                    <div class="pk-field" data-for="http tcp ping dns certificate">
+                        <label class="pk-label" for="m-retries">Wiederholungen</label>
+                        <input class="pk-input" id="m-retries" name="retries" type="number" min="0" max="10">
+                        {{template "err" "retries"}}
+                    </div>
+                    <div class="pk-field" data-for="http tcp ping dns certificate">
+                        <label class="pk-label" for="m-retryinterval">Wiederholen nach (s)</label>
+                        <input class="pk-input" id="m-retryinterval" name="retryIntervalSeconds" type="number" min="5" max="3600">
+                        {{template "err" "retryIntervalSeconds"}}
+                    </div>
+                </div>
+            </fieldset>
+
+            <fieldset class="pk-group">
+                <legend>Benachrichtigungen</legend>
+                {{- if .Channels}}
+                <div class="pk-field">
+                    <label class="pk-label" for="m-channels">Kanäle</label>
+                    <select class="pk-input" id="m-channels" name="channelIds" multiple data-placeholder="Keine" aria-describedby="m-channels-help">
+                        {{- range .Channels}}<option value="{{.ID}}" data-hint="{{channelType .Type}}{{if not .Enabled}}, aus{{end}}"{{if .Default}} data-default{{end}}>{{.Name}}</option>{{end}}
+                    </select>
+                    <span class="pk-help" id="m-channels-help">Bei einem Ausfall und wenn der Monitor wieder läuft, gehen Nachrichten an alle gewählten Kanäle.</span>
+                    {{template "err" "channelIds"}}
+                </div>
+                {{- else}}
+                <p class="pk-muted">Noch keine Kanäle. <a href="/channels">Kanal anlegen</a></p>
+                {{- end}}
+            </fieldset>
+
+            <div class="pk-note" role="status" data-test-result hidden><div></div></div>
+        </div>
+        <div class="pk-dialog__foot">
+            <button type="button" class="pk-btn pk-btn--plain" data-monitor-test>{{icon "signal"}} Testen</button>
+            <span class="up-grow"></span>
+            <button type="button" class="pk-btn pk-btn--plain" data-pk-close>Abbrechen</button>
+            <button type="submit" class="pk-btn" data-monitor-save>Speichern</button>
+        </div>
+    </form>
+</dialog>
+{{end}}
+
+{{/* Renaming a group: rename, merge into an existing one, or dissolve. uptime.js (group dialog). */}}
+{{define "group-dialog"}}
+<dialog class="pk-dialog" id="group-dialog" aria-labelledby="group-dialog-title">
+    <div class="pk-dialog__head">
+        <h2 class="pk-dialog__title" id="group-dialog-title">Gruppe umbenennen</h2>
+        <button type="button" class="pk-iconbtn" data-pk-close aria-label="Schließen">{{icon "x"}}</button>
+    </div>
+    <form novalidate data-group-form data-groups="{{json .}}">
+        <div class="pk-dialog__body pk-stack">
+            <div class="pk-note pk-note--red" role="alert" data-general hidden><div></div></div>
+            <div class="pk-field">
+                <label class="pk-label" for="group-name">Name</label>
+                <input class="pk-input" id="group-name" name="to" maxlength="60" autocomplete="off" aria-describedby="group-help">
+                <span class="pk-help" id="group-help" data-group-help>Gilt für alle Monitore der Gruppe.</span>
+                {{template "err" "to"}}
+            </div>
+        </div>
+        <div class="pk-dialog__foot">
+            <button type="button" class="pk-btn pk-btn--plain" data-pk-close>Abbrechen</button>
+            <button type="submit" class="pk-btn" data-group-save>Umbenennen</button>
+        </div>
+    </form>
+</dialog>
+{{end}}
+
+{{/* The login and the first setup (site/seiten/anmeldung.html): the sheet with Uptime's logo, from
+   1024 px on its drawing beside it. uptime.js sends them to /api/auth/login or /api/auth/setup;
+   the passkey part appears only when passkeys are on. loginView */}}
+{{define "login"}}<!DOCTYPE html>
+<html lang="de">
+
+<head>
+    {{- template "head" .Version}}
+    <script src="/static/uptime.js?v={{.Version}}" defer></script>
+    <meta name="csrf-token" content="{{.CSRF}}">
+    <title>{{if .Setup}}Einrichtung{{else}}Anmeldung{{end}} · PK95 Uptime</title>
+</head>
+
+<body class="pk">
+    <div class="pk-sheetpage pk-sheetpage--plan">
+        <button type="button" class="pk-iconbtn pk-iconbtn--bar pk-sheetpage__corner" data-pk-theme data-pk-tip="Hell oder dunkel" aria-label="Zwischen hell und dunkel wechseln">{{icon "moon"}}{{icon "sun"}}</button>
+        <main class="pk-sheet">
+            <div class="pk-sheet__strip"><span>{{if .Setup}}Einrichtung{{else}}Anmeldung{{end}}</span><span>{{.Version}}</span></div>
+            <div class="pk-sheet__body">
+                <h1 class="pk-sheet__brand"><img src="/ui/logos/uptime.svg?v={{.Version}}" alt=""><span>PK95 Uptime</span></h1>
+                <noscript><div class="pk-note pk-note--yellow"><div>Die Anmeldung braucht JavaScript.</div></div></noscript>
+                {{- if .Setup}}
+                <p>Lege das Administrationskonto an. Den Einmal-Token hat der Server beim Start in sein Log geschrieben.</p>
+                <form novalidate data-setup-form data-next="{{.Next}}">
+                    <div class="pk-note pk-note--red" role="alert" data-general hidden><div></div></div>
+                    <div class="pk-field"><label class="pk-label pk-label--required" for="setup-token">Setup-Token</label><input class="pk-input pk-mono" id="setup-token" name="setupToken" autocomplete="off" spellcheck="false" required autofocus>{{template "err" "setupToken"}}</div>
+                    <div class="pk-field"><label class="pk-label pk-label--required" for="setup-user">Benutzername</label><input class="pk-input" id="setup-user" name="username" autocomplete="username" required>{{template "err" "username"}}</div>
+                    <div class="pk-field"><label class="pk-label pk-label--required" for="setup-password">Passwort</label>
+                        <div class="pk-inputwrap"><input class="pk-input" id="setup-password" name="password" type="password" autocomplete="new-password" minlength="10" required aria-describedby="setup-password-help"><button type="button" class="pk-iconbtn" data-pk-password aria-pressed="false" aria-label="Passwort anzeigen">{{icon "eye"}}</button></div>
+                        <span class="pk-help" id="setup-password-help">Mindestens 10 Zeichen</span>
+                        {{template "err" "password"}}
+                    </div>
+                    <button type="submit" class="pk-btn pk-btn--wide">Konto anlegen</button>
+                </form>
+                {{- else}}
+                {{- if .Demo}}
+                <div class="pk-note" data-demo-login><div>Demo-Modus: Benutzer <strong>demo</strong>, Passwort <strong>pk95-demo-2026</strong></div></div>
+                {{- end}}
+                <form novalidate data-login-form data-next="{{.Next}}">
+                    <div class="pk-note pk-note--red" role="alert" data-general hidden><div></div></div>
+                    <div class="pk-field"><label class="pk-label" for="username">Benutzername</label><input class="pk-input" id="username" name="username" autocomplete="username" required autofocus>{{template "err" "username"}}</div>
+                    <div class="pk-field"><label class="pk-label" for="password">Passwort</label>
+                        <div class="pk-inputwrap"><input class="pk-input" id="password" name="password" type="password" autocomplete="current-password" required><button type="button" class="pk-iconbtn" data-pk-password aria-pressed="false" aria-label="Passwort anzeigen">{{icon "eye"}}</button></div>
+                        {{template "err" "password"}}
+                    </div>
+                    <label class="pk-check"><input type="checkbox" id="remember_me" name="remember"><span>Angemeldet bleiben</span></label>
+                    <button type="submit" class="pk-btn pk-btn--wide">Anmelden</button>
+                </form>
+                <div data-passkey-login data-next="{{.Next}}" hidden>
+                    <div class="pk-or">oder</div>
+                    <button type="button" class="pk-btn pk-btn--plain pk-btn--wide" data-passkey-signin>{{icon "key"}} Mit Passkey anmelden</button>
+                    <p class="pk-error" role="alert" data-passkey-error hidden></p>
+                </div>
+                {{- end}}
+            </div>
+            <div class="pk-sheet__foot">Überwacht Webseiten, Server und Dienste, meldet Ausfälle und zeigt sie auf Statusseiten.</div>
+        </main>
+        <img class="pk-sheetpage__plan" src="/ui/plans/uptime.svg?v={{.Version}}" alt="" loading="lazy">
+        <img class="pk-sheetpage__plan pk-sheetpage__plan--dark" src="/ui/plans/uptime-dark.svg?v={{.Version}}" alt="" loading="lazy">
+    </div>
+</body>
+
+</html>
+{{end}}
+
+{{/* An error page of PK95 Design (site/seiten/fehler*.html): the sheet, what happened, one way on. errorView */}}
+{{define "error"}}<!DOCTYPE html>
+<html lang="de">
+
+<head>
+    {{- template "head" .Version}}
+    <title>{{.Title}} · PK95 Uptime</title>
+</head>
+
+<body class="pk">
+    <div class="pk-sheetpage">
+        <main class="pk-sheet" data-error-page="{{.Code}}">
+            <div class="pk-sheet__strip"><span>Fehler</span><span>{{.Code}}</span></div>
+            <div class="pk-sheet__body">
+                <div class="pk-sheet__brand"><img src="/ui/logos/uptime.svg?v={{.Version}}" alt=""><span>PK95 Uptime</span></div>
+                <div class="pk-pagehead"><div><h1>{{.Title}}</h1><p>{{.Text}}</p></div></div>
+                <div><a class="pk-btn" href="{{.Href}}">{{.Button}}</a></div>
+            </div>
+        </main>
+    </div>
+</body>
+
+</html>
+{{end}}
+
+{{/*
+    The public status page: no sign-in, no menu, no internal names or addresses. Only the top bar
+    with logo and the switch between light and dark. Works without JavaScript and reloads itself
+    every minute. publicView
+*/}}
+{{define "public"}}<!DOCTYPE html>
+<html lang="de">
+
+<head>
+    {{- template "head" .Version}}
+    {{- if .Found}}<meta http-equiv="refresh" content="60">{{end}}
+    <meta name="robots" content="noindex">
+    <title>{{.Title}} · Status</title>
+</head>
+
+<body class="pk">
+    <header class="pk-topbar">
+        <div><span class="pk-brand"><img src="/ui/logos/uptime.svg?v={{.Version}}" alt=""><span>PK95 Uptime</span></span></div>
+        <div><button type="button" class="pk-iconbtn pk-iconbtn--bar" data-pk-theme data-pk-tip="Hell oder dunkel" aria-label="Zwischen hell und dunkel wechseln">{{icon "moon"}}{{icon "sun"}}</button></div>
+    </header>
+    <main class="up-public pk-stack" data-public>
+        {{- if .Found}}
+        <div class="pk-pagehead"><div><h1>{{.Title}}</h1>{{if .Description}}<p class="up-lines">{{.Description}}</p>{{end}}</div></div>
+        <div class="pk-note{{if .OverallTone}} pk-note--{{.OverallTone}}{{end}}" role="status" data-overall><div><b>{{.Overall}}</b>{{.OverallText}}</div></div>
+
+        {{- range .Groups}}
+        <section class="pk-panel pk-panel--flush" aria-label="{{if .Name}}{{.Name}}{{else}}Dienste{{end}}">
+            <div class="pk-panel__head"><h2 class="pk-panel__title">{{if .Name}}{{.Name}}{{else}}Dienste{{end}}</h2></div>
+            <ul class="pk-list up-services">
+                {{- range .Services}}
+                <li>
+                    <div class="up-service">
+                        <div class="up-service__head"><h3>{{.Name}}</h3><span class="pk-badge{{if .Tone}} pk-badge--{{.Tone}}{{end}}">{{.Label}}</span></div>
+                        {{template "history" (dict "Cells" .Bars "Label" .Aria)}}
+                        <div class="up-service__foot pk-small pk-muted"><span>Vor {{$.Range}}</span><span>{{.Uptime}} Uptime</span><span>Heute</span></div>
+                    </div>
+                </li>
+                {{- end}}
+            </ul>
+        </section>
+        {{- end}}
+
+        <section class="pk-panel pk-panel--flush" aria-labelledby="public-incidents">
+            <div class="pk-panel__head"><h2 class="pk-panel__title" id="public-incidents">Jüngste Vorfälle</h2></div>
+            {{- if .Incidents}}
+            <ul class="pk-list">
+                {{- range .Incidents}}
+                <li><div>{{.Monitor}}<small><span data-pk-tip="{{.Tip}}" tabindex="0">{{.Text}}</span></small></div>{{if .Open}}<span class="pk-badge pk-badge--red">Ausfall</span>{{else}}<span class="pk-badge pk-badge--green">Behoben</span>{{end}}</li>
+                {{- end}}
+            </ul>
+            {{- else}}
+            <p class="pk-pad pk-muted">Keine Vorfälle in letzter Zeit.</p>
+            {{- end}}
+        </section>
+        <p class="pk-small pk-muted up-updated">Stand: <span data-pk-tip="{{.UpdatedTip}}" tabindex="0">{{.Updated}} Uhr</span>. Die Seite aktualisiert sich jede Minute.</p>
+        {{- else if .Failed}}
+        <div class="pk-empty">{{icon "warn"}}<div><b>Status nicht erreichbar</b><p>Der Server ist gerade nicht erreichbar. Bitte versuche es gleich noch einmal.</p></div><a class="pk-btn pk-btn--plain" href="">Erneut versuchen</a></div>
+        {{- else}}
+        <div class="pk-empty">{{icon "globe"}}<div><b>Keine öffentliche Statusseite</b><p>Unter dieser Adresse ist gerade keine Statusseite freigegeben.</p></div></div>
+        {{- end}}
+    </main>
+</body>
+
+</html>
+{{end}}

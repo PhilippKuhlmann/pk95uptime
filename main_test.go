@@ -1,28 +1,27 @@
 package main
 
 import (
-	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"testing"
 )
 
 func TestVersion(t *testing.T) {
-	var manifest struct{ Version string }
-	if err := json.Unmarshal(packageJSON, &manifest); err != nil || manifest.Version == "" {
-		t.Fatalf("got %q, %v", manifest.Version, err)
+	if !regexp.MustCompile(`^\d+\.\d+\.\d+$`).MatchString(release) {
+		t.Fatalf("release %q", release)
 	}
 	for _, c := range []struct{ env, build, want string }{
 		{"1.2.3", "4.5.6", "1.2.3"},
 		{" v1.2.3 ", "", "1.2.3"},
 		{"", "v4.5.6", "4.5.6"},
-		{"", "", manifest.Version},
+		{"", "", release},
 	} {
 		t.Setenv("APP_VERSION", c.env)
 		version = c.build
-		if got, err := appVersion(); err != nil || got != c.want {
-			t.Errorf("%+v: got %q, %v", c, got, err)
+		if got := appVersion(); got != c.want {
+			t.Errorf("%+v: got %q", c, got)
 		}
 	}
 	version = ""

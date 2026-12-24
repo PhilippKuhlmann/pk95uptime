@@ -1,0 +1,116 @@
+{{/* One status page: address, title, text, period, public or not, and the monitors in their order
+   with public name and group. uptime.js (status page editor) saves it as one PUT/POST. statusEditorView */}}
+{{define "content"}}
+{{- $d := .Data}}
+{{- $p := $d.Page}}
+<div class="pk-stack" data-page>
+    <a class="pk-link up-back" href="/status-pages">{{icon "back"}} Statusseiten</a>
+    <div class="pk-pagehead">
+        <div><h1 class="pk-break--any">{{if $d.New}}Neue Statusseite{{else}}{{if $p.Title}}{{$p.Title}}{{else}}Ohne Titel{{end}}{{end}}</h1>
+            {{- if not $d.New}}<p>{{if $p.Enabled}}<span class="pk-badge pk-badge--green">Öffentlich</span> <a class="pk-mono" href="/status/{{path $p.Slug}}" target="_blank" rel="noopener">/status/{{$p.Slug}}</a>{{else}}<span class="pk-badge">Aus</span> Besucher sehen nur einen Hinweis.{{end}}</p>{{end}}</div>
+        {{- if not $d.New}}
+        <div class="pk-actions">
+            <button type="button" class="pk-btn pk-btn--plain" data-copy-link="/status/{{path $p.Slug}}">{{icon "copy"}} Link kopieren</button>
+            <button type="button" class="pk-iconbtn pk-iconbtn--red" data-status-page-delete="{{$p.ID}}" data-name="{{if $p.Title}}{{$p.Title}}{{else}}Ohne Titel{{end}}" data-after="/status-pages" aria-label="Statusseite löschen" data-pk-tip="Statusseite löschen">{{icon "trash"}}</button>
+        </div>
+        {{- end}}
+    </div>
+
+    <form class="pk-stack" novalidate data-status-page-form data-id="{{$p.ID}}">
+        <div class="pk-note pk-note--red" role="alert" data-general hidden><div></div></div>
+        <section class="pk-panel">
+            <div class="pk-panel__head"><h2 class="pk-panel__title">Seite</h2></div>
+            <div class="pk-form">
+                <div class="pk-field">
+                    <label class="pk-label pk-label--required" for="sp-title">Titel</label>
+                    <input class="pk-input" id="sp-title" name="title" maxlength="100" value="{{$p.Title}}" placeholder="Status" required autocomplete="off">
+                    {{template "err" "title"}}
+                </div>
+                <div class="pk-field">
+                    <label class="pk-label pk-label--required" for="sp-slug">Adresse</label>
+                    <input class="pk-input pk-mono" id="sp-slug" name="slug" maxlength="60" value="{{$p.Slug}}" placeholder="homelab" required autocomplete="off" spellcheck="false" aria-describedby="sp-slug-help">
+                    <span class="pk-help" id="sp-slug-help">Die Seite liegt unter /status/…: Kleinbuchstaben, Ziffern und einzelne Bindestriche</span>
+                    {{template "err" "slug"}}
+                </div>
+                <div class="pk-field pk-form__wide">
+                    <label class="pk-label" for="sp-description">Beschreibung</label>
+                    <textarea class="pk-input" id="sp-description" name="description" maxlength="500" rows="3">{{$p.Description}}</textarea>
+                    {{template "err" "description"}}
+                </div>
+                <div class="pk-field">
+                    <label class="pk-label" for="sp-range">Zeitraum der Balken</label>
+                    <select class="pk-input" id="sp-range" name="range" aria-describedby="sp-range-help">
+                        {{- range $d.Ranges}}<option value="{{.Value}}"{{if eq .Value $p.Range}} selected{{end}}>{{.Label}}</option>{{end}}
+                    </select>
+                    <span class="pk-help" id="sp-range-help" data-range-help>Darunter steht die Verfügbarkeit über den ganzen Zeitraum.</span>
+                    {{template "err" "range"}}
+                </div>
+                <label class="pk-check">
+                    <input type="checkbox" name="enabled"{{if $p.Enabled}} checked{{end}}>
+                    <span>Öffentlich erreichbar<small>Aus: Besucher sehen nur einen Hinweis.</small></span>
+                </label>
+            </div>
+        </section>
+
+        <section class="pk-panel">
+            <div class="pk-panel__head"><h2 class="pk-panel__title">Monitore auf der Seite</h2></div>
+            <p class="pk-help">Besucher sehen nur den Anzeigenamen und die Gruppe, nie das Ziel. Die Reihenfolge hier ist die Reihenfolge auf der Seite.</p>
+            {{template "err" "monitors"}}
+            <datalist id="sp-groups">{{range $d.Groups}}<option value="{{.}}"></option>{{end}}</datalist>
+            <ol class="up-entries" data-entries>
+                {{- range $i, $e := $d.Entries}}
+                <li data-entry="{{$e.MonitorID}}">
+                    <div class="up-entry__head">
+                        <span class="pk-order__pos" data-pos>{{add $i 1}}.</span>
+                        <span class="pk-break--any"><b>{{$e.Name}}</b><small class="pk-break--any">{{$e.Type}} · <span class="pk-mono">{{$e.Target}}</span></small></span>
+                        <span class="pk-actions">
+                            <button type="button" class="pk-iconbtn" data-entry-up aria-label="{{$e.Name}} nach oben" data-pk-tip="Nach oben">{{icon "chevron-up"}}</button>
+                            <button type="button" class="pk-iconbtn" data-entry-down aria-label="{{$e.Name}} nach unten" data-pk-tip="Nach unten">{{icon "chevron-down"}}</button>
+                            <button type="button" class="pk-iconbtn pk-iconbtn--red" data-entry-remove aria-label="{{$e.Name}} von der Seite nehmen" data-pk-tip="Von der Seite nehmen">{{icon "trash"}}</button>
+                        </span>
+                    </div>
+                    <div class="pk-fieldrow">
+                        <label class="pk-field"><span class="pk-label pk-label--required">Anzeigename</span><input class="pk-input" name="publicName" maxlength="100" value="{{$e.PublicName}}" required autocomplete="off"></label>
+                        <label class="pk-field"><span class="pk-label">Gruppe (optional)</span><input class="pk-input" name="group" maxlength="60" value="{{$e.Group}}" list="sp-groups" autocomplete="off"></label>
+                    </div>
+                    {{template "err" (printf "monitors.%d.publicName" $i)}}
+                </li>
+                {{- end}}
+            </ol>
+            <p class="pk-muted" data-entries-empty{{if $d.Entries}} hidden{{end}}>Noch kein Monitor auf der Seite.</p>
+            <div class="pk-inputrow up-gap" data-entry-picker{{if not $d.Others}} hidden{{end}}>
+                <select class="pk-input" aria-label="Monitor hinzufügen" data-entry-pick>
+                    {{- range $d.Others}}<option value="{{.ID}}" data-hint="{{typeLabel .Type}}" data-type="{{typeLabel .Type}}" data-target="{{.Target}}">{{.Name}}</option>{{end}}
+                </select>
+                <button type="button" class="pk-btn pk-btn--plain" data-entry-add>{{icon "plus"}} Hinzufügen</button>
+            </div>
+            {{- if and (not $d.Others) (not $d.Entries)}}
+            <p class="pk-muted">Noch keine Monitore. <a href="/">Monitor anlegen</a></p>
+            {{- end}}
+            <template data-entry-template>
+                <li data-entry="">
+                    <div class="up-entry__head">
+                        <span class="pk-order__pos" data-pos></span>
+                        <span class="pk-break--any"><b data-entry-name></b><small class="pk-break--any"><span data-entry-type></span> · <span class="pk-mono" data-entry-target></span></small></span>
+                        <span class="pk-actions">
+                            <button type="button" class="pk-iconbtn" data-entry-up aria-label="Nach oben" data-pk-tip="Nach oben">{{icon "chevron-up"}}</button>
+                            <button type="button" class="pk-iconbtn" data-entry-down aria-label="Nach unten" data-pk-tip="Nach unten">{{icon "chevron-down"}}</button>
+                            <button type="button" class="pk-iconbtn pk-iconbtn--red" data-entry-remove aria-label="Von der Seite nehmen" data-pk-tip="Von der Seite nehmen">{{icon "trash"}}</button>
+                        </span>
+                    </div>
+                    <div class="pk-fieldrow">
+                        <label class="pk-field"><span class="pk-label pk-label--required">Anzeigename</span><input class="pk-input" name="publicName" maxlength="100" required autocomplete="off"></label>
+                        <label class="pk-field"><span class="pk-label">Gruppe (optional)</span><input class="pk-input" name="group" maxlength="60" list="sp-groups" autocomplete="off"></label>
+                    </div>
+                    <span class="pk-error" data-error="" hidden></span>
+                </li>
+            </template>
+        </section>
+
+        <div class="pk-actions pk-actions--end">
+            <a class="pk-btn pk-btn--plain" href="/status-pages">Abbrechen</a>
+            <button type="submit" class="pk-btn" data-status-page-save>{{if $d.New}}Anlegen{{else}}Speichern{{end}}</button>
+        </div>
+    </form>
+</div>
+{{end}}

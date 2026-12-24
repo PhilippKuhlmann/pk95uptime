@@ -17,16 +17,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '26'
-          cache: npm
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go test -race -count=1 ./...
@@ -54,7 +47,7 @@ jobs:
         with:
           fetch-depth: 0 # the tags, for the last release version
       # The version the app reports to PK95 Core: from the tag v1.2.3 on a release, otherwise the
-      # last release (package.json before the first one). Never "main": Core compares SemVer.
+      # last release (the release in main.go before the first one). Never "main": Core compares SemVer.
       - id: version
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
@@ -62,7 +55,7 @@ jobs:
           else
             last="$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null || true)"
             version="${last#v}"
-            [ -n "$version" ] || version="$(jq -r .version package.json)"
+            [ -n "$version" ] || version="$(sed -n 's/^const release = "\(.*\)"$/\1/p' main.go)"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v3

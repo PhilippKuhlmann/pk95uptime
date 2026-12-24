@@ -1,0 +1,55 @@
+/*
+ * PK95 Uptime: the little the PK95 Design blocks leave to the app. Colours only via var(--pk-…).
+ * Places marked "missing block" are on the list for ~/code/pk95design.
+ */
+
+/* Spacing inside a panel, and the way back above a page title */
+.up-gap { margin-top: var(--pk-space-3); }
+.up-back { display: inline-flex; align-items: center; gap: 6px; width: fit-content; }
+.up-subtitle { margin: var(--pk-space-4) 0 var(--pk-space-2); font-size: var(--pk-text-small); font-weight: 500; color: var(--pk-muted); }
+.up-red { color: var(--pk-red-text); }
+.up-w40 { width: 40%; }
+.up-lines { white-space: pre-line; }
+
+/* The dialog foot: "Testen" left, cancel and save right; on a phone "Testen" in a row of its own */
+.up-grow { flex: 1; }
+@media (max-width: 480px) {
+  .pk-dialog__foot:has(.up-grow) { flex-wrap: wrap; justify-content: flex-end; }
+  .pk-dialog__foot:has(.up-grow) > :first-child { margin-right: auto; }
+  .pk-dialog__foot .up-grow { flex: 1 0 100%; height: 0; }
+}
+
+/* Filter bar above the group tables, which have no panel head of their own when there are no groups */
+.up-filters { justify-content: flex-end; }
+@media (max-width: 480px) { .up-filters { flex-direction: column; align-items: stretch; } .up-filters > * { max-width: none; } }
+
+/* The 24-hour bars in a table cell: room for 48 places (missing block: Verlauf in einer Tabellenzelle) */
+.up-barcell { width: 220px; min-width: 150px; }
+/* The bars fill their row, so the first stands above "Vor …" and the last above "Heute"; 90 of them
+   fit a phone (missing block: pk-history that fills its row) */
+.up-history { width: 100%; }
+.up-history > span { min-width: 1px; max-width: none; }
+@media (max-width: 640px) { .up-history { gap: 1px; } }
+
+/* Under a history: oldest left, newest right */
+.up-scale { display: flex; justify-content: space-between; gap: var(--pk-space-3); margin-top: 4px; }
+
+/* The monitors of a status page: position, name, move and remove, then the public name and group
+   (missing block: an ordered list whose entries carry fields) */
+.up-entries { display: grid; gap: 0; margin: var(--pk-space-3) 0 0; padding: 0; list-style: none; }
+.up-entries > li { display: grid; gap: var(--pk-space-2); padding: var(--pk-space-3) 0; border-top: 1px solid var(--pk-line); }
+.up-entries > li:first-child { border-top: 0; }
+.up-entry__head { display: flex; align-items: center; gap: var(--pk-space-3); }
+.up-entry__head > .pk-break { flex: 1; min-width: 0; }
+.up-entry__head small { display: block; color: var(--pk-muted); font-size: var(--pk-text-small); }
+.up-entries > li:first-child [data-entry-up], .up-entries > li:last-child [data-entry-down] { visibility: hidden; }
+
+/* The public status page: no sidebar, the content centred */
+.up-public { width: 100%; max-width: 880px; margin: 0 auto; padding: calc(var(--pk-topbar, 56px) + var(--pk-space-5)) var(--pk-space-4) var(--pk-space-6); }
+.up-services > li { display: block; }
+.up-service { display: grid; gap: var(--pk-space-2); }
+.up-service__head { display: flex; align-items: center; justify-content: space-between; gap: var(--pk-space-3); }
+.up-service__head h3 { min-width: 0; margin: 0; font-size: var(--pk-text); font-weight: 600; overflow-wrap: anywhere; }
+.up-service__foot { display: flex; justify-content: space-between; gap: var(--pk-space-3); }
+.up-service .pk-history { height: 28px; }
+.up-updated { text-align: center; }

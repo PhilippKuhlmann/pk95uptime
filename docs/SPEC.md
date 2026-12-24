@@ -2,15 +2,15 @@
 
 Selbst gehostetes Monitoring für einen öffentlichen VPS. Oberfläche und Benachrichtigungen auf Deutsch, Code und Kommentare auf Englisch.
 
-Der Vertrag zwischen Server und Oberfläche steht in `shared/api.ts`. Bei einem Widerspruch gilt diese Datei; Änderungen daran müssen beide Seiten nachziehen.
+Die Formen der API stehen in `internal/model`. Bei einem Widerspruch gilt der Code; Änderungen daran gehören auch hierher.
 
 ## Stack
 
 - Server in Go, ein einzelnes Programm ohne cgo, das die gebaute Oberfläche enthält (`embed`). Routen, Eingabeprüfung und SMTP sind eigener Code auf der Standardbibliothek.
 - `modernc.org/sqlite` für die Datenbank, `go-webauthn` für Passkeys.
-- Oberfläche: Vite, React, TypeScript, Tailwind 4 mit dem UI-Kit von PK95 Core.
+- Oberfläche: Seiten aus Go-Vorlagen (`internal/web`) im PK95 Design, ein kleines eigenes Skript ohne Abhängigkeiten.
 - Tests: `go test`, für die Oberfläche `node --test`.
-- Layout: `main.go`, `internal/`, `web/`, `shared/`, `docs/`. Die `package.json` im Wurzelverzeichnis gehört zur Oberfläche und nennt die Version. Build landet in `dist/web`.
+- Layout: `main.go`, `internal/`, `docs/`. Die Version steht als `release` in `main.go`.
 
 ## Konfiguration (Umgebungsvariablen)
 
@@ -110,10 +110,10 @@ Alle Eingaben werden geprüft. Fehler als `ApiError` mit deutschen Texten, `fiel
 Mit `PUBLIC_PORT` (z. B. 3002) öffnet der Server einen zweiten Listener auf `HOST`, der nur die öffentlichen Statusseiten ausliefert. Er ist für einen Proxy auf eigener Domain gedacht, etwa `https://status.example.org/status/<slug>`. `PORT` bleibt für Verwaltung, API, Push und PK95 Core zuständig und muss nicht öffentlich sein. Gleiche Ports sind ein Startfehler.
 
 - **Allow-Liste** (`PublicHandler` in `internal/httpapi`) vor der vollständigen App: Nur `GET` und `HEAD` auf diese Pfade erreichen die App. Alles andere beantwortet der Port mit `404 Nicht gefunden`, ohne die App zu berühren, auch mit gültiger Sitzung oder Core-Token. Eine später hinzugefügte Route bleibt so von selbst außen vor.
-  - `/status`, `/status/<slug>` (Slug `[A-Za-z0-9-]{1,60}`, optional mit `/` am Ende): `index.html`
+  - `/status`, `/status/<slug>` (Slug `[A-Za-z0-9-]{1,60}`, optional mit `/` am Ende): die öffentliche Seite
   - `/api/public/status`, `/api/public/status/<slug>`
   - `/favicon.svg`
-  - Die Dateien unter `/assets/`, die der Einstieg und `src/public/PublicStatus.tsx` statisch importieren, laut `dist/web/.vite/manifest.json`, mit ihren CSS-Dateien. Den Admin-Chunk liefert der Port nicht aus. Fehlt das Manifest, liefert er keine Dateien und schreibt eine Warnung ins Log.
+  - Die Dateien von PK95 Design unter `/ui/` und `/static/uptime.css`. Das Skript der Verwaltung (`/static/uptime.js`) liefert der Port nicht aus.
 - **Gesperrt** sind damit unter anderem `/`, die Admin-Routen der Oberfläche, `/api/health`, `/api/auth/*`, `/api/monitors*`, `/api/channels*`, `/api/status-pages*`, `/api/events`, `/api/push/*` und `/core/*`. Pfade, die erst nach dem Auflösen von `..` oder `%2e` woandershin führen, prüft die Liste nach dem Parsen der URL, also auf demselben Pfad, den die Routen sehen.
 - `TRUST_PROXY` und `PUBLIC_URL` braucht der öffentliche Port nicht. Er wertet keine Client-Adresse aus, setzt keine Cookies, nimmt keine mutierenden Anfragen an, und die Seite lädt alles über relative Pfade. Beide gelten weiter nur für `PORT`: `PUBLIC_URL` ist die Basis der Push-URLs und darf deshalb nicht auf die Statusdomain zeigen, denn dort antwortet `/api/push/*` mit 404.
 - Die Basis-URL der Statusseiten kennt Uptime nicht und braucht sie nicht. Wer die Links baut, etwa PK95 Core, nimmt seine eigene Domain und die `slug` der freigegebenen Seiten aus `GET /api/status-pages`.
@@ -137,32 +137,31 @@ Der Server steht öffentlich im Internet.
 
 ## Oberfläche
 
-Sprache Deutsch. Die eigene Oberfläche trägt das Design von PK95 Core: Grundlage ist das UI-Kit von Core (ab v1.35.0), abgelegt in `web/src/ui-kit/` (Theme, Schriften, Symbole) und `web/public/ui/` (`theme.js`, Logo). Die Bausteine aus `components.html` sind in `web/src/kit/` als React-Komponenten mit denselben Klassen nachgebaut, auch Bestätigungsdialog, Formulardialog und Toasts. Tailwind 4 baut daraus `web/src/styles/app.css`. Inhaltlich entsprechen die Seiten den Uptime-Seiten in Core (`app/Modules/Uptime/*`, `resources/views/modules/uptime/*`): Titel, Texte, Spalten und Reihenfolge sind dieselben. Was nur diese Oberfläche hat, steht im selben Stil daneben.
+Sprache Deutsch, im PK95 Design (`internal/web/ui`, die Regeln unter `~/code/pk95design/site/bausteine`). Die Seiten rendert der Server aus der eigenen API im selben Prozess; Aktionen ruft `static/uptime.js` im Browser über die API auf und lädt danach den Seiteninhalt neu. Fehlerseiten für 403, 404, 419, 429 und 500 im selben Design, `/api` antwortet weiter JSON.
 
-Routen (History API): `/` Monitore, `/monitors/:id` Verlauf eines Monitors, `/status-pages` Statusseiten und `/status-pages/:id` (öffnet den Dialog der Seite), `/channels` Benachrichtigungen, `/settings` Einstellungen, `/login` Anmeldung und Ersteinrichtung, `/status/:slug` öffentliche Seite ohne Login, `/status` die erste öffentliche Seite.
+Adressen: `/` Monitore (`?suche=`, `?status=`), `/monitors/:id` ein Monitor (`?zeitraum=1h|24h|7d|30d`), `/status-pages` Statusseiten, `/status-pages/:id` und `/status-pages/neu` die Seite bearbeiten oder anlegen, `/status-page` leitet auf `/status-pages`, `/channels` Benachrichtigungen, `/settings` Einstellungen, `/account` Passkeys, `/login` Anmeldung und Ersteinrichtung (`?next=` führt danach zurück), `/status/:slug` öffentliche Seite ohne Login, `/status` die erste öffentliche Seite.
 
 **Grundsätze**
 
-- Seitenrahmen wie in Core: feste obere Leiste mit Logo, Hell/Dunkel und Benutzermenü, links die Seitenleiste (einklappbar, gemerkt in `menu-eingeklappt`; mobil als Schublade). Hell und Dunkel über `color-theme` wie in Core.
-- Status nie nur über Farbe: Abzeichen mit Text (Online, Warnung, Offline, Ausstehend, Pausiert).
-- Tooltips über `data-tip`, auch per Tastaturfokus. Dialoge fangen den Fokus, Esc schließt, ungespeicherte Änderungen fragen vor dem Schließen. Nach einem Seitenwechsel liegt der Fokus auf dem Titel.
-- Lade-Skelette statt Spinner, Leerzustand mit klarer nächster Aktion, Fehler als gelber Hinweis.
+- Seitenrahmen von PK95 Design: obere Leiste mit Logo, Hell/Dunkel und Benutzermenü, links die Seitenleiste.
+- Zustände mit Wort und Farbe (Online grün, Warnung gelb, Offline rot, Ausstehend und Pausiert grau), nie nur Farbe.
+- Dialoge schließen nur über X und „Abbrechen“, mit Rückfrage bei Änderungen. Lehnt der Server ab, bleibt der Dialog offen und der Fehler steht am Feld.
+- Die Live-Ereignisse laden die Seite neu, aber nie, solange ein Dialog offen ist, ein Formular ungespeicherte Eingaben hat oder ein Feld den Fokus hat. Ohne Verbindung erscheint der Hinweis von PK95 Design. Läuft die Anmeldung mitten in einer Eingabe ab, bleibt die Seite stehen und sagt es.
 
-**Anmeldung**: Seite `/login` nach der Vorlage `login.html` des Kits. Vor dem ersten Login legt sie mit dem Setup-Token aus dem Log das Konto an. Nach der Anmeldung geht es zur vorher aufgerufenen Seite zurück. Ab 1024 px steht rechts neben der Karte die animierte Zeichnung des Kits (`/ui/plans/uptime.svg`, dunkel `uptime-dark.svg`, beide ohne Anmeldung), darunter nur die Karte. Unter Core gibt es die Seite nicht.
+**Anmeldung**: nach `site/seiten/anmeldung.html`, mit der Zeichnung von Uptime ab 1024 px. Vor dem ersten Login legt sie mit dem Setup-Token das Konto an. Passkeys nur über den Knopf unter dem Formular. Unter Core gibt es die Seite nicht.
 
-**Monitore** (wie Core): Kopf mit Zählung („5 Monitore · 4 online · 1 offline“), Suche und „Monitor anlegen“. Je Gruppe ein Abschnitt, „Ohne Gruppe“ zuletzt, innerhalb Ausfälle oben. Zeile: Statusabzeichen, Name, „Typ · Ziel“, Balken der letzten 24 Stunden (48 halbe Stunden, Tooltip je Balken, unter `lg` eigene Zeile, auf dem Telefon die letzten 12 Stunden), Verfügbarkeit 24 h, letzte Antwortzeit und die Knöpfe Jetzt prüfen, Pausieren/Fortsetzen, Bearbeiten, Löschen. Ein Klick auf die Zeile klappt die Details auf (Status seit, Letzte Prüfung, Meldung, Verfügbarkeit, Ø Antwortzeit, Intervall, Zertifikat, Push-URL, letzte Vorfälle) mit dem Weg zum Verlauf. Nur hier: Gruppe umbenennen, zusammenführen oder auflösen über den Stift neben dem Gruppennamen.
+**Monitore**: oben ein roter Hinweis für Monitore, die offline sind, dann die Kennzahlen (Monitore, Online, Mit Warnung, Offline, je mit Filter), Filter nach Zustand und Suche. Je Gruppe eine Tabelle, „Ohne Gruppe“ zuletzt, innerhalb Ausfälle oben. Spalten: Monitor (mit „Typ · Ziel“), Status, die letzten 24 Stunden als Verlauf (ab 1280 px), Verfügbarkeit 24 h, letzte Antwortzeit, die Knöpfe Jetzt prüfen, Pausieren/Fortsetzen, Bearbeiten, Löschen. Gruppe umbenennen, zusammenführen oder auflösen über den Stift am Gruppenkopf.
 
-**Monitor-Dialog** (wie Core): Name, Gruppe, Typ (beim Bearbeiten fest), Abschnitt „Ziel“ mit den Feldern des Typs, Abschnitt „Prüfung“ mit Intervall, Zeitlimit, Wiederholungen und Abstand. Nur hier: Kanäle wählen und „Testen“ mit Ergebnis im Fuß des Dialogs. Fehler direkt am Feld.
+**Monitor-Dialog**: Name, Gruppe, Typ (beim Bearbeiten fest), „Ziel“ mit den Feldern des Typs, „Prüfung“, die Kanäle und „Testen“ mit dem Ergebnis im Dialog.
 
-**Verlauf** (`/monitors/:id`, nur hier): Kennzahlen (Verfügbarkeit 24 h / 7 T / 30 T / 90 T, Ø Antwortzeit), Details, Antwortzeit-Diagramm mit Zeitraum 1 Std. bis 30 Tage, letzte Prüfungen, Vorfälle. Bei Push die URL mit Kopieren.
+**Ein Monitor** (`/monitors/:id`): Zustand und Aktionen, Kennzahlen (Verfügbarkeit 24 h / 7 T / 30 T / 90 T, Ø Antwortzeit), Details, letzte Prüfungen und 24 Stunden als Verlauf, Antwortzeit als Diagramm mit Tabelle, Vorfälle. Bei Push die URL und eine Cronjob-Zeile zum Kopieren.
 
-**Statusseiten (Verwaltung)** (wie Core): Liste mit Titel, „Öffentlich“ oder „Aus“, Adresse, Zahl der Monitore und Zeitraum, Öffnen, Link kopieren, Bearbeiten, Löschen. Dialog mit Titel, Adresse, Zeitraum der Balken, Beschreibung, „Öffentlich erreichbar“ und je Monitor Anzeigename und Gruppe. Nur hier: Reihenfolge der Monitore ändern.
+**Statusseiten**: Liste mit Titel, Adresse, „Öffentlich“ oder „Aus“, Zahl der Monitore, Link kopieren, Bearbeiten, Löschen. Die Seite bearbeiten: Titel, Adresse, Beschreibung, Zeitraum der Balken, „Öffentlich erreichbar“ und die Monitore in ihrer Reihenfolge mit Anzeigename und Gruppe.
 
-**Benachrichtigungen** (nach der Seite in Core): Kanäle mit Typ, „Aus“, letzter Zustellung oder sichtbarem Fehler, Testen, Ein/Aus, Bearbeiten, Löschen. Dialog je Typ mit kurzer Anleitung, die Telegram-Chatsuche. Gesetzte Geheimnisse erscheinen als „gesetzt“ und lassen sich ersetzen, nie lesen.
+**Benachrichtigungen**: Kanäle mit Art, letzter Zustellung oder Fehler, Testen, Ein/Aus, Bearbeiten, Löschen. Dialog je Art mit kurzer Anleitung und der Telegram-Chatsuche. Gespeicherte Geheimnisse erscheinen als „gesetzt“ und lassen sich ersetzen, nie lesen; entfernen lässt die API sie nicht.
 
-**Öffentliche Statusseite** (`/status/:slug`): dasselbe Design ohne Seitenleiste, oben Logo und Hell/Dunkel. Gesamtzustand, Gruppen, je Dienst die Balken des gewählten Zeitraums mit Tooltip, Uptime-Prozent, darunter jüngste Vorfälle. Lädt alle 60 s neu. Bei `enabled: false` freundlicher Hinweis. Eigener kleiner Code-Pfad (`React.lazy`), lädt nicht den Admin-Code.
+**Öffentliche Statusseite** (`/status/:slug`): ohne Seitenleiste und Anmeldung, oben Logo und Hell/Dunkel. Gesamtzustand, Gruppen, je Dienst der Verlauf des Zeitraums, Uptime-Prozent, jüngste Vorfälle. Kommt fertig vom Server, braucht kein JavaScript und lädt sich jede Minute neu. Unbekannt oder aus: Hinweis mit 404.
 
-Bei getrennter SSE-Verbindung ein Hinweis, dass die Anzeige veraltet sein kann, und automatischer Neuaufbau mit anschließendem Nachladen.
 
 **Bewusst nicht in Version 1**: mehrere Benutzer, Wartungsfenster, Tags, Fremd-Importe.
 

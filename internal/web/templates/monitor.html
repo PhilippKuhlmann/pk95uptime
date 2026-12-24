@@ -1,0 +1,99 @@
+{{/* One monitor (site/seiten/detail.html): state and actions, the figures, the latest checks, the
+   response time as a chart and table (?zeitraum=), the incidents. monitorView */}}
+{{define "content"}}
+{{- $d := .Data}}
+{{- $m := $d.M}}
+<div class="pk-stack" data-page data-live data-monitor-page="{{$m.ID}}">
+    <a class="pk-link up-back" href="/">{{icon "back"}} Monitore</a>
+    <div class="pk-pagehead">
+        <div><h1 class="pk-break--any">{{$m.Name}}</h1><p>{{badge $m.Status}} <span class="pk-break--any">{{$d.Type}} · <span class="pk-mono">{{$m.Target}}</span></span></p></div>
+        <div class="pk-actions">
+            {{- if and (ne $m.Type "push") (ne $m.Status "paused")}}
+            <button type="button" class="pk-btn pk-btn--plain" data-monitor-check="{{$m.ID}}" data-name="{{$m.Name}}">{{icon "refresh"}} Jetzt prüfen</button>
+            {{- end}}
+            {{- if eq $m.Status "paused"}}
+            <button type="button" class="pk-btn pk-btn--plain" data-monitor-resume="{{$m.ID}}" data-name="{{$m.Name}}">{{icon "play"}} Fortsetzen</button>
+            {{- else}}
+            <button type="button" class="pk-btn pk-btn--plain" data-monitor-pause="{{$m.ID}}" data-name="{{$m.Name}}">{{icon "stop"}} Pausieren</button>
+            {{- end}}
+            <button type="button" class="pk-btn pk-btn--plain" data-monitor-edit="{{$m.ID}}">{{icon "pencil"}} Bearbeiten</button>
+            <button type="button" class="pk-iconbtn pk-iconbtn--red" data-monitor-delete="{{$m.ID}}" data-name="{{$m.Name}}" data-after="/" aria-label="{{$m.Name}} löschen" data-pk-tip="Löschen">{{icon "trash"}}</button>
+        </div>
+    </div>
+
+    {{- if eq $m.Status "down"}}
+    <div class="pk-note pk-note--red" role="alert"><div><b>Offline seit {{absolute $m.StatusSince}}</b>{{deref $m.LastMessage "Keine Meldung"}}</div></div>
+    {{- else if eq $m.Status "warn"}}
+    <div class="pk-note pk-note--yellow"><div><b>Warnung</b>{{deref $m.LastMessage ""}}</div></div>
+    {{- end}}
+
+    <div class="pk-grid pk-grid--s">
+        {{- range $d.Uptimes}}
+        <div class="pk-tile" data-pk-tip="{{.Tip}}" tabindex="0"><span><b>{{.Value}}</b><small>{{.Label}}</small></span></div>
+        {{- end}}
+    </div>
+
+    <div class="pk-grid">
+        <section class="pk-panel">
+            <div class="pk-panel__head"><h2 class="pk-panel__title">Details</h2></div>
+            <dl class="pk-kv">
+                {{- range $d.Facts}}
+                <div><dt>{{.Label}}</dt><dd class="pk-break--any{{if .Mono}} pk-mono{{end}}">{{.Value}}</dd></div>
+                {{- end}}
+                {{- if $m.PushURL}}
+                <div><dt>Push-URL</dt><dd><span class="pk-copyvalue"><span class="pk-mono pk-break--any">{{deref $m.PushURL ""}}</span><button type="button" class="pk-iconbtn" data-pk-copy="{{deref $m.PushURL ""}}" data-pk-tip="Kopieren" aria-label="Push-URL kopieren">{{icon "copy"}}</button></span></dd></div>
+                {{- end}}
+            </dl>
+            {{- if $d.Cron}}
+            <p class="pk-help up-gap">Cronjob-Zeile: meldet sich jede Minute, ein ausbleibendes Signal gilt nach Intervall und Kulanzzeit als Ausfall.</p>
+            <div class="pk-command"><pre>{{$d.Cron}}</pre><button type="button" class="pk-iconbtn" data-pk-copy data-pk-tip="Kopieren" aria-label="Cronjob-Zeile kopieren">{{icon "copy"}}</button></div>
+            {{- end}}
+        </section>
+
+        <section class="pk-panel">
+            <div class="pk-panel__head"><h2 class="pk-panel__title">Letzte Prüfungen</h2></div>
+            {{- if $d.Beats}}
+            {{template "history" (dict "Cells" $d.Beats "Label" $d.BeatsLabel)}}
+            <div class="up-scale pk-small pk-muted"><span>{{len $d.Beats}} Prüfungen</span><span>Jetzt</span></div>
+            {{- else}}
+            <p class="pk-muted">Noch keine Prüfung.</p>
+            {{- end}}
+            {{- if $d.Bars}}
+            <h3 class="up-subtitle">Letzte 24 Stunden</h3>
+            {{template "history" (dict "Cells" $d.Bars "Label" $d.BarsLabel)}}
+            <div class="up-scale pk-small pk-muted"><span>Vor 24 Stunden</span><span>Jetzt</span></div>
+            {{- end}}
+        </section>
+    </div>
+
+    <section class="pk-panel" data-history>
+        <div class="pk-panel__head">
+            <h2 class="pk-panel__title">Antwortzeit</h2>
+            <div class="pk-segments" role="group" aria-label="Zeitraum" data-range="zeitraum">
+                {{- range $d.Ranges}}<button type="button" value="{{.Value}}" aria-pressed="{{if .On}}true{{else}}false{{end}}">{{.Label}}</button>{{end -}}
+            </div>
+        </div>
+        {{- if $d.HistoryErr}}
+        <div class="pk-note pk-note--yellow" role="alert"><div><b>Zeitraum konnte nicht geladen werden</b>{{$d.HistoryErr}}</div></div>
+        {{- else if not $d.HasChart}}
+        <p class="pk-muted">Noch keine Messwerte in diesem Zeitraum.</p>
+        {{- else}}
+        <div class="pk-chart" data-pk-chart><script type="application/json">{{$d.Chart}}</script></div>
+        {{- end}}
+    </section>
+
+    <section class="pk-panel pk-panel--flush">
+        <div class="pk-panel__head"><h2 class="pk-panel__title">Letzte Vorfälle</h2></div>
+        {{- if $d.Incidents}}
+        <ul class="pk-list">
+            {{- range $d.Incidents}}
+            <li><time data-pk-tip="{{.Ago}}" tabindex="0">{{.Start}}</time><div class="pk-break--any">{{.Cause}}<small>{{.Span}}</small></div>{{if .Open}}<span class="pk-badge pk-badge--red">Offline</span>{{else}}<span class="pk-badge pk-badge--green">Behoben</span>{{end}}</li>
+            {{- end}}
+        </ul>
+        {{- else}}
+        <p class="pk-pad pk-muted">Keine Vorfälle.</p>
+        {{- end}}
+    </section>
+</div>
+{{template "monitor-dialog" $d.Form}}
+{{end}}

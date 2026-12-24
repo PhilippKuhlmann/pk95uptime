@@ -1,0 +1,46 @@
+{{/* Statusseiten: the pages with their public address, copy link, edit and delete. statusPagesView */}}
+{{define "content"}}
+{{- $d := .Data}}
+<div class="pk-stack" data-page>
+    <div class="pk-pagehead">
+        <div><h1>Statusseiten</h1><p>Öffentliche Seiten, auf denen Besucher sehen, ob deine Dienste laufen. Ziele und interne Namen bleiben verborgen.</p></div>
+        <div class="pk-actions"><a class="pk-btn" href="/status-pages/neu">{{icon "plus"}} Statusseite anlegen</a></div>
+    </div>
+
+    {{- if not $d.Pages}}
+    <section class="pk-panel">
+        <div class="pk-empty">{{icon "globe"}}<div><b>Noch keine Statusseite</b><p>Lege eine an, wähle die Monitore und gib ihnen Namen, die Besucher verstehen.</p></div><a class="pk-btn" href="/status-pages/neu">{{icon "plus"}} Erste Statusseite anlegen</a></div>
+    </section>
+    {{- else}}
+    <section class="pk-panel pk-panel--flush">
+        <div class="pk-tablewrap">
+            <table class="pk-table pk-table--stack" id="status-pages">
+                <thead><tr>
+                    <th aria-sort="ascending"><button type="button">Titel</button></th>
+                    <th><button type="button">Adresse</button></th>
+                    <th><button type="button">Zustand</button></th>
+                    <th class="pk-table__num"><button type="button">Monitore</button></th>
+                    <th><span class="pk-sr">Aktionen</span></th>
+                </tr></thead>
+                <tbody>
+                    {{- range $d.Pages}}
+                    {{- $title := .Title}}{{if not $title}}{{$title = "Ohne Titel"}}{{end}}
+                    <tr data-status-page="{{.ID}}"{{if not .Enabled}} class="pk-table__off"{{end}}>
+                        <td class="pk-break--any" data-value="{{lower $title}}"><a href="/status-pages/{{path .ID}}">{{$title}}</a>{{if .Description}}<small>{{.Description}}</small>{{end}}</td>
+                        <td data-label="Adresse" class="pk-mono pk-break--any" data-value="{{.Slug}}">{{if .Enabled}}<a href="/status/{{path .Slug}}" target="_blank" rel="noopener">/status/{{.Slug}}</a>{{else}}/status/{{.Slug}}{{end}}</td>
+                        <td data-label="Zustand">{{if .Enabled}}<span class="pk-badge pk-badge--green">Öffentlich</span>{{else}}<span class="pk-badge">Aus</span><small>Besucher sehen nur einen Hinweis.</small>{{end}}</td>
+                        <td data-label="Monitore" class="pk-table__num" data-value="{{len .Monitors}}">{{len .Monitors}}</td>
+                        <td class="pk-table__act">
+                            <button type="button" class="pk-iconbtn" data-copy-link="/status/{{path .Slug}}" aria-label="Link zu {{$title}} kopieren" data-pk-tip="Link kopieren">{{icon "copy"}}</button>
+                            <a class="pk-iconbtn" href="/status-pages/{{path .ID}}" aria-label="{{$title}} bearbeiten" data-pk-tip="Bearbeiten">{{icon "pencil"}}</a>
+                            <button type="button" class="pk-iconbtn pk-iconbtn--red" data-status-page-delete="{{.ID}}" data-name="{{$title}}" aria-label="{{$title}} löschen" data-pk-tip="Löschen">{{icon "trash"}}</button>
+                        </td>
+                    </tr>
+                    {{- end}}
+                </tbody>
+            </table>
+        </div>
+    </section>
+    {{- end}}
+</div>
+{{end}}

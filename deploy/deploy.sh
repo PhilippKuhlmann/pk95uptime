@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs or updates PK95 Uptime on a server without Docker, from this machine.
 # The current commit is built here and only the result is sent over SSH, so the server needs neither
-# Go nor Node.js nor access to GitHub. This machine needs both.
+# Go nor access to GitHub. This machine needs Go.
 #
 #   deploy/deploy.sh root@server --url https://status.example.com   first installation
 #   deploy/deploy.sh root@server                                    update
@@ -43,7 +43,7 @@ if [[ -n $(git status --porcelain) ]]; then
   echo "Es gibt nicht committete Änderungen. Bitte erst committen." >&2
   exit 1
 fi
-for tool in go npm; do
+for tool in go; do
   command -v "$tool" >/dev/null || { echo "$tool fehlt auf diesem Rechner." >&2; exit 1; }
 done
 commit=$(git rev-parse --short HEAD)
@@ -63,8 +63,6 @@ mkdir "$build/src" "$build/out"
 git archive --format=tar HEAD | tar -x -C "$build/src"
 (
   cd "$build/src"
-  npm ci --no-audit --no-fund --loglevel=error
-  npm run build --silent
   CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w" -o "$build/out/pk95uptime" .
   cp -R deploy "$build/out/deploy"
 )

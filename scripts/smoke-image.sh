@@ -81,7 +81,7 @@ expect "monitors" "$(names)" alt
 monitor neu
 result=$(call POST /api/monitors/test '{"timeoutSeconds": 5, "config": {"type": "ping", "host": "127.0.0.1"}}')
 expect "ping ($result)" "$(jq -r .status <<<"$result")" up
-curl -fsS "$base/login" | grep -q '<div id="root">'
+curl -fsS "$base/login" | grep -q 'data-login-form'
 expect "owner" "$(docker exec "$name" stat -c %u:%g:%a /data/uptime.db)" 1000:1000:600
 stop
 
@@ -107,7 +107,7 @@ start "$image" -p 127.0.0.1:13001:3001 -p 127.0.0.1:13002:3002 --sysctl "net.ipv
 expect "manifest" "$(curl -fsS -H "Authorization: Bearer $token" "$base/core/manifest" | jq -r .id)" uptime
 result=$(curl -fsS -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"timeoutSeconds": 5, "config": {"type": "ping", "host": "127.0.0.1"}}' "$base/api/monitors/test")
 expect "ping ($result)" "$(jq -r .status <<<"$result")" up
-curl -fsS http://127.0.0.1:13002/status | grep -q '<div id="root">'
+curl -sS http://127.0.0.1:13002/status | grep -q 'data-public'
 expect "public port" "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:13002/api/health)" 404
 stop
 

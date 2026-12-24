@@ -2,7 +2,6 @@
 package app
 
 import (
-	"io/fs"
 	"time"
 
 	"pk95uptime/internal/auth"
@@ -23,6 +22,7 @@ import (
 	"pk95uptime/internal/state"
 	"pk95uptime/internal/statuspage"
 	"pk95uptime/internal/store"
+	"pk95uptime/internal/web"
 )
 
 const (
@@ -36,9 +36,7 @@ const (
 
 // Options replace parts in tests. The zero value is the real app.
 type Options struct {
-	Version string
-	// Web holds the built interface, nil without one.
-	Web       fs.FS
+	Version   string
 	Now       func() int64
 	Notifier  notify.Options
 	Scheduler scheduler.Options
@@ -121,7 +119,12 @@ func Open(cfg *config.Config, options Options) (_ *App, err error) {
 	a.HTTP = &httpapi.Server{
 		Loop: a.Loop, Config: cfg, Version: options.Version, DB: a.DB, Monitors: a.Monitors, Channels: a.Channels,
 		Notifier: a.Notifier, Scheduler: a.Scheduler, Bus: a.Bus, Auth: a.Auth, Pages: a.Pages, Passkeys: a.Passkeys,
-		Now: a.now, Web: options.Web, Check: demoCheck,
+		Now: a.now, Check: demoCheck,
+	}
+	a.HTTP.Interface, err = web.New(web.Config{API: a.HTTP, Version: options.Version, Demo: cfg.Demo, Core: cfg.Core != nil,
+		Now: func() time.Time { return time.UnixMilli(a.now()) }})
+	if err != nil {
+		return nil, err
 	}
 	if options.Server != nil {
 		options.Server(a.HTTP)

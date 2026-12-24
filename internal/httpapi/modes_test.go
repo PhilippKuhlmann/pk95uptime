@@ -9,34 +9,14 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 
-	"pk95uptime/internal/app"
 	"pk95uptime/internal/config"
 	"pk95uptime/internal/demo"
 	"pk95uptime/internal/model"
 	"pk95uptime/internal/passkeys/softkey"
 	"pk95uptime/internal/store"
 )
-
-// build is what Vite leaves behind, in small.
-func build() fstest.MapFS {
-	web := fstest.MapFS{".vite/manifest.json": {Data: []byte(`{
-		"index.html": {"file": "assets/index-1.js", "css": ["assets/index-1.css"], "isEntry": true, "dynamicImports": ["src/App.tsx", "src/public/PublicStatus.tsx"]},
-		"src/App.tsx": {"file": "assets/App-1.js", "css": ["assets/App-1.css"], "imports": ["index.html", "_StatusSymbol-1.js"]},
-		"src/public/PublicStatus.tsx": {"file": "assets/PublicStatus-1.js", "css": ["assets/PublicStatus-1.css"], "imports": ["index.html", "_StatusSymbol-1.js"]},
-		"_StatusSymbol-1.js": {"file": "assets/StatusSymbol-1.js"}}`)}}
-	for _, name := range []string{"favicon.svg", "ui/theme.js", "ui/logos/uptime.svg", "ui/logos/core.svg", "assets/index-1.js", "assets/index-1.css", "assets/App-1.js", "assets/App-1.css", "assets/PublicStatus-1.js", "assets/PublicStatus-1.css", "assets/StatusSymbol-1.js"} {
-		web[name] = &fstest.MapFile{Data: []byte("/* " + name + " */")}
-	}
-	web["index.html"] = &fstest.MapFile{Data: []byte(`<!doctype html><div id="root"></div>`)}
-	return web
-}
-
-func withWeb(o *app.Options) { o.Web = build() }
-
-const root = `<div id="root">`
 
 // raw sends a request line as it is, which the HTTP client of Go would clean up.
 func raw(t *testing.T, base, target string) (status int, body string) {
@@ -61,18 +41,24 @@ func raw(t *testing.T, base, target string) (status int, body string) {
 }
 
 func TestInterface(t *testing.T) {
-	s := start(t, setting{idle: true, options: withWeb})
+	s := start(t, setting{idle: true})
 	c := s.client()
-	for _, path := range []string{"/", "/monitors/123", "/status", "/account"} {
-		if r := c.call("GET", path, nil).want(200).contains(root); r.header.Get("Cache-Control") != "no-cache" || r.header.Get("Content-Type") != "text/html; charset=utf-8" {
+	for _, path := range []string{"/", "/monitors/123", "/account", "/gibt-es-nicht"} {
+		if r := c.call("GET", path, nil).want(303); !strings.HasPrefix(r.header.Get("Location"), "/login") {
 			t.Errorf("%s: %v", path, r.header)
 		}
 	}
-	if r := c.call("GET", "/assets/App-1.js", nil).want(200); !strings.Contains(r.header.Get("Cache-Control"), "immutable") || !strings.HasPrefix(r.header.Get("Content-Type"), "text/javascript") {
+	if r := c.call("GET", "/login", nil).want(200).contains("data-setup-form"); r.header.Get("Cache-Control") != "no-store" || r.header.Get("Content-Type") != "text/html; charset=utf-8" || r.header.Get("Content-Security-Policy") == "" {
 		t.Errorf("got %v", r.header)
 	}
-	c.call("GET", "/assets/fehlt.js", nil).want(404)
-	for _, target := range []string{"/../../../../etc/passwd", "/..%2f..%2fetc%2fpasswd", "/assets/../../etc/passwd"} {
+	if r := c.call("GET", "/ui/pk95-ui.js?v=1.2.3", nil).want(200); !strings.Contains(r.header.Get("Cache-Control"), "immutable") || !strings.HasPrefix(r.header.Get("Content-Type"), "text/javascript") || r.header.Get("ETag") == "" {
+		t.Errorf("got %v", r.header)
+	}
+	if r := c.call("GET", "/static/uptime.css", nil).want(200); r.header.Get("Cache-Control") != "no-cache" {
+		t.Errorf("got %v", r.header)
+	}
+	c.call("GET", "/ui/fehlt.js", nil).want(404)
+	for _, target := range []string{"/../../../../etc/passwd", "/..%2f..%2fetc%2fpasswd", "/ui/../../etc/passwd", "/static/..%2f..%2fweb.go"} {
 		if _, body := raw(t, s.url, target); strings.Contains(body, "root:") {
 			t.Errorf("%s leaves the web root", target)
 		}
@@ -80,7 +66,7 @@ func TestInterface(t *testing.T) {
 }
 
 func TestPublicPort(t *testing.T) {
-	s := start(t, setting{idle: true, options: withWeb})
+	s := start(t, setting{idle: true})
 	admin := s.admin()
 	m := admin.create(monitor(pushConfig))
 	admin.call("POST", "/api/status-pages", object{"slug": "homelab", "enabled": true, "title": "HomeLab", "description": "", "range": "24h", "monitors": []object{{"monitorId": m.ID, "publicName": "Sicherung", "group": ""}}}).want(201)
@@ -89,11 +75,13 @@ func TestPublicPort(t *testing.T) {
 	visitor := s.client()
 	visitor.base = s.publicURL
 	for _, path := range []string{"/status", "/status/", "/status/homelab"} {
-		visitor.call("GET", path, nil).want(200).contains(root)
+		if r := visitor.call("GET", path, nil).want(200).contains("data-public").contains("Sicherung"); r.header.Get("Set-Cookie") != "" {
+			t.Errorf("%s sets a cookie", path)
+		}
 	}
 	visitor.call("GET", "/api/public/status", nil).want(200).contains(`"title":"HomeLab"`)
 	visitor.call("GET", "/api/public/status/homelab", nil).want(200).contains("Sicherung")
-	for _, path := range []string{"/favicon.svg", "/ui/theme.js", "/ui/logos/uptime.svg", "/assets/index-1.js", "/assets/index-1.css", "/assets/PublicStatus-1.js", "/assets/PublicStatus-1.css", "/assets/StatusSymbol-1.js"} {
+	for _, path := range []string{"/favicon.svg", "/ui/theme.js", "/ui/logos/uptime.svg", "/ui/pk95-ui.js", "/ui/components.css", "/ui/icons.svg", "/static/uptime.css"} {
 		visitor.call("GET", path, nil).want(200)
 		visitor.call("HEAD", path, nil).want(200)
 	}
@@ -101,7 +89,7 @@ func TestPublicPort(t *testing.T) {
 	// Everything else is a 404, also for someone signed in.
 	admin.base = s.publicURL
 	for _, c := range []*client{visitor, admin} {
-		for _, path := range []string{"/", "/index.html", "/monitors", "/login", "/account", "/assets/App-1.js", "/assets/App-1.css", "/.vite/manifest.json", "/ui/logos/core.svg", "/status/homelab/extra", "/status/a_b", "/api/public/statuses", pushPath, "/login/passkey/options", "/core/health"} {
+		for _, path := range []string{"/", "/index.html", "/monitors", "/login", "/account", "/settings", "/static/uptime.js", "/status/homelab/extra", "/status/a_b", "/api/public/statuses", pushPath, "/login/passkey/options", "/core/health"} {
 			c.call("GET", path, nil).want(404).is("Nicht gefunden")
 		}
 		c.cookies["uptime_csrf"] = "x" // there is no state to ask for here
@@ -135,7 +123,6 @@ func TestCoreMode(t *testing.T) {
 			c.Core = &config.Core{URL: "http://pk95core:8080", Token: strings.Repeat("t", 40)}
 			c.UI = &config.UIURL{Origin: "https://ui.example.com", RPID: "ui.example.com"}
 		},
-		options: withWeb,
 	})
 	bearer := []string{"Authorization", "Bearer " + strings.Repeat("t", 40)}
 	c := s.client()
@@ -169,8 +156,11 @@ func TestCoreMode(t *testing.T) {
 	for _, path := range []string{"/", "/login", "/monitors", "/settings"} {
 		c.call("GET", path, nil).want(404).contains("über PK95 Core verwaltet")
 	}
-	for _, path := range []string{"/status", "/status/main", "/assets/index-1.js", "/favicon.svg", "/ui/theme.js", "/ui/logos/uptime.svg"} {
+	for _, path := range []string{"/favicon.svg", "/ui/theme.js", "/ui/logos/uptime.svg", "/ui/pk95-ui.js", "/static/uptime.css"} {
 		c.call("GET", path, nil).want(200)
+	}
+	for _, path := range []string{"/status", "/status/main"} {
+		c.call("GET", path, nil).want(404).contains("Keine öffentliche Statusseite")
 	}
 
 	alone := start(t, setting{idle: true}).client()
@@ -204,7 +194,7 @@ func rows(s *server) map[string][]string {
 
 func TestDemo(t *testing.T) {
 	volume := t.TempDir()
-	s := start(t, setting{config: func(c *config.Config) { c.Demo, c.DataDir = true, volume }, idle: true, options: withWeb})
+	s := start(t, setting{config: func(c *config.Config) { c.Demo, c.DataDir = true, volume }, idle: true})
 	c := s.client()
 	c.call("GET", "/api/auth/state", nil).want(200).contains(`"demo":true`).contains(`"setupRequired":false`)
 	c.call("POST", "/api/auth/login", object{"username": demo.Username, "password": demo.Password}).want(200).contains(`"demo":true`)

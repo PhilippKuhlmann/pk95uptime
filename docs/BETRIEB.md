@@ -51,10 +51,10 @@ Hier heißt der Dienst `app` und das Volume `uptime_data`. Setze diese Namen in 
 
 Für einen Server, auf dem schon ein Reverse Proxy läuft, zum Beispiel Caddy oder ein Proxy-Panel, und auf dem deshalb
 Port 80 und 443 belegt sind. PK95 Uptime läuft dann als systemd-Dienst und lauscht nur auf `127.0.0.1:3001`. Gebaut
-wird auf deinem Rechner, per SSH kommt nur das fertige Programm auf den Server. Der Server braucht weder Go noch Node.js
-noch Zugang zu GitHub.
+wird auf deinem Rechner, per SSH kommt nur das fertige Programm auf den Server. Der Server braucht weder Go noch
+Zugang zu GitHub.
 
-Voraussetzungen: auf deinem Rechner Go ab 1.26 und Node.js 26, auf dem Server SSH-Zugang als root, Debian oder Ubuntu mit
+Voraussetzungen: auf deinem Rechner Go ab 1.26, auf dem Server SSH-Zugang als root, Debian oder Ubuntu mit
 systemd und ein freier Port 3001.
 
 **1. Installieren.** Führe das auf deinem Rechner im Projektordner aus:
