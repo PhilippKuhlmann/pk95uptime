@@ -18,20 +18,20 @@
         <div class="pk-tablewrap">
             <table class="pk-table pk-table--stack" id="channels">
                 <thead><tr>
+                    <th class="pk-table__switch"><span class="pk-sr">Ein oder aus</span></th>
                     <th aria-sort="ascending"><button type="button">Kanal</button></th>
                     <th><button type="button">Art</button></th>
                     <th class="pk-col-800"><button type="button">Zuletzt</button></th>
-                    <th><span class="pk-sr">Ein oder aus</span></th>
                     <th><span class="pk-sr">Aktionen</span></th>
                 </tr></thead>
                 <tbody>
                     {{- range $d.Channels}}
                     {{- $s := delivery . $now}}
                     <tr data-channel="{{.ID}}"{{if not .Enabled}} class="pk-table__off"{{end}}>
+                        <td class="pk-table__switch"><button type="button" class="pk-switch" role="switch" aria-checked="{{if .Enabled}}true{{else}}false{{end}}" aria-label="{{.Name}} ein oder aus" data-pk-remote data-channel-toggle="{{.ID}}" data-name="{{.Name}}"></button></td>
                         <td class="pk-break--any" data-value="{{lower .Name}}"><b>{{.Name}}</b><small class="pk-break--any">{{channelTarget .}}</small><small class="pk-alt-800{{if eq $s.Tone "red"}} up-red{{end}}">{{$s.Text}}</small>{{if .DefaultForNewMonitors}}<small>Für neue Monitore vorausgewählt</small>{{end}}</td>
                         <td data-label="Art"><span class="pk-tag">{{channelType .Config.Type}}</span></td>
                         <td data-label="Zuletzt" class="pk-col-800"><span class="pk-state{{if $s.Tone}} pk-state--{{$s.Tone}}{{end}}">{{$s.Text}}</span></td>
-                        <td data-label="Aktiv"><button type="button" class="pk-switch" role="switch" aria-checked="{{if .Enabled}}true{{else}}false{{end}}" aria-label="{{.Name}} ein oder aus" data-pk-remote data-channel-toggle="{{.ID}}" data-name="{{.Name}}"></button></td>
                         <td class="pk-table__act">
                             <button type="button" class="pk-iconbtn" data-channel-test="{{.ID}}" data-name="{{.Name}}" aria-label="{{.Name}} testen" data-pk-tip="Testnachricht senden">{{icon "arrow-right"}}</button>
                             <button type="button" class="pk-iconbtn" data-channel-edit="{{.ID}}" aria-label="{{.Name}} bearbeiten" data-pk-tip="Bearbeiten">{{icon "pencil"}}</button>
